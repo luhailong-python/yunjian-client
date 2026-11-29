@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using Yunjian.CameraControl;
 using Yunjian.Core;
 using Yunjian.Network;
 using Yunjian.World;
@@ -8,46 +9,85 @@ using Yunjian.World;
 namespace Yunjian.UI
 {
     /// <summary>
-    /// Complete cross-platform Taoist Q-version UI shell:
-    ///   - Login / Server Endpoint / City Selection Menu (with real city-day bg + transparent logo)
-    ///   - In-Game HUD (Treasury, Population, Power, Water, Online Mayors, Connection status)
-    ///   - Bottom Construction Palette wired directly to real art pack icons & building assetIds
-    ///   - Live Multiplayer Chat Drawer
+    /// Full Taoist Q-version HUD V2:
+    ///   - Login / Server Endpoint / Multiplayer City List
+    ///   - Top Status Bar with Date, RCI Demand, Treasury, Population, Power/Water + Unpowered Alert, Underground View toggle, Budget modal
+    ///   - 6-Tab Categorized Construction Bar (Zones / Buildings / Roads-Utilities / Underground / Terrain / Disasters)
+    ///   - Interactive Heatmap Minimap + Illustrated Newspaper Popup + Multiplayer Chat Drawer
     /// </summary>
     public class YunjianUiController : MonoBehaviour
     {
         private struct PaletteTool
         {
+            public string category;
             public string label;
             public string iconId;
             public BuildToolMode mode;
             public string assetId;
-            public PaletteTool(string l, string i, BuildToolMode m, string a)
+            public string subAction;
+            public bool preferUnderground;
+
+            public PaletteTool(string cat, string l, string i, BuildToolMode m, string a, string sub = "", bool ug = false)
             {
-                label = l; iconId = i; mode = m; assetId = a;
+                category = cat; label = l; iconId = i; mode = m; assetId = a; subAction = sub; preferUnderground = ug;
             }
         }
 
-        private static readonly PaletteTool[] DefaultTools = new[]
+        private static readonly string[] Categories = new[] { "分区", "建筑", "路电水", "地下", "地形", "救灾" };
+
+        private static readonly PaletteTool[] AllTools = new[]
         {
-            new PaletteTool("宅邸", "housing",   BuildToolMode.PlaceBuilding, "xbld-70"),
-            new PaletteTool("雅居", "housing",   BuildToolMode.PlaceBuilding, "xbld-71"),
-            new PaletteTool("商肆", "commerce",  BuildToolMode.PlaceBuilding, "xbld-7c"),
-            new PaletteTool("客栈", "commerce",  BuildToolMode.PlaceBuilding, "xbld-7d"),
-            new PaletteTool("工坊", "industry",  BuildToolMode.PlaceBuilding, "xbld-84"),
-            new PaletteTool("青石路", "road",     BuildToolMode.PlaceBuilding, "xbld-1d"),
-            new PaletteTool("灵风电", "power",    BuildToolMode.PlaceBuilding, "xbld-c8"),
-            new PaletteTool("引水坊", "water",    BuildToolMode.PlaceBuilding, "xbld-dc"),
-            new PaletteTool("府衙3x3", "police",  BuildToolMode.PlaceBuilding, "xbld-d0"),
-            new PaletteTool("游园", "park",      BuildToolMode.PlaceBuilding, "xbld-0d"),
-            new PaletteTool("青松", "trees",     BuildToolMode.PlaceBuilding, "xbld-06"),
-            new PaletteTool("拆除", "bulldoze",  BuildToolMode.Bulldoze,      ""),
-            new PaletteTool("巡查", "query",     BuildToolMode.Inspect,       ""),
+            // 分区（规划后由服务端 RCI 自动发育出真实建筑）
+            new PaletteTool("分区", "轻住宅区", "housing",   BuildToolMode.PlaceZone, "zone-residential-light"),
+            new PaletteTool("分区", "密住宅区", "housing",   BuildToolMode.PlaceZone, "zone-residential-dense"),
+            new PaletteTool("分区", "轻商业区", "commerce",  BuildToolMode.PlaceZone, "zone-commercial-light"),
+            new PaletteTool("分区", "密商业区", "commerce",  BuildToolMode.PlaceZone, "zone-commercial-dense"),
+            new PaletteTool("分区", "轻工业区", "industry",  BuildToolMode.PlaceZone, "zone-industrial-light"),
+            new PaletteTool("分区", "密工业区", "industry",  BuildToolMode.PlaceZone, "zone-industrial-dense"),
+            new PaletteTool("分区", "拆除分区", "bulldoze",  BuildToolMode.Bulldoze,  ""),
+
+            // 建筑（直建全量代表建筑）
+            new PaletteTool("建筑", "宅邸1x1",  "housing",   BuildToolMode.PlaceBuilding, "xbld-70"),
+            new PaletteTool("建筑", "雅居1x1",  "housing",   BuildToolMode.PlaceBuilding, "xbld-71"),
+            new PaletteTool("建筑", "商肆1x1",  "commerce",  BuildToolMode.PlaceBuilding, "xbld-7c"),
+            new PaletteTool("建筑", "客栈1x1",  "commerce",  BuildToolMode.PlaceBuilding, "xbld-7d"),
+            new PaletteTool("建筑", "工坊1x1",  "industry",  BuildToolMode.PlaceBuilding, "xbld-84"),
+            new PaletteTool("建筑", "府衙3x3",  "police",    BuildToolMode.PlaceBuilding, "xbld-d0"),
+            new PaletteTool("建筑", "医馆3x3",  "health",    BuildToolMode.PlaceBuilding, "xbld-d1"),
+            new PaletteTool("建筑", "城主府2x2", "reward",   BuildToolMode.PlaceBuilding, "xbld-f3"),
+            new PaletteTool("建筑", "游园1x1",  "park",      BuildToolMode.PlaceBuilding, "xbld-0d"),
+            new PaletteTool("建筑", "青松1x1",  "trees",     BuildToolMode.PlaceBuilding, "xbld-06"),
+
+            // 路网与水电（道路与输电线支持 4 向自动拼接与 BFS 连通）
+            new PaletteTool("路电水", "青石路",    "road",      BuildToolMode.PlaceBuilding, "xbld-1d"),
+            new PaletteTool("路电水", "输电线",    "power",     BuildToolMode.PlaceBuilding, "xbld-0e"),
+            new PaletteTool("路电水", "灵风电1x1", "power",     BuildToolMode.PlaceBuilding, "xbld-c8"),
+            new PaletteTool("路电水", "气电厂4x4", "power",     BuildToolMode.PlaceBuilding, "xbld-c9"),
+            new PaletteTool("路电水", "引水坊1x1", "water",     BuildToolMode.PlaceBuilding, "xbld-dc"),
+            new PaletteTool("路电水", "蓄水塔2x2", "water",     BuildToolMode.PlaceBuilding, "xbld-eb"),
+
+            // 地下管网（自动切至地下视图）
+            new PaletteTool("地下", "供水管",   "underground", BuildToolMode.PlaceUndergroundPipe, "xund-10", "pipe", true),
+            new PaletteTool("地下", "拆水管",   "bulldoze",    BuildToolMode.Bulldoze,             "",        "",     true),
+
+            // 地形编辑
+            new PaletteTool("地形", "抬升地形", "terrain",   BuildToolMode.EditTerrain, "", "raise"),
+            new PaletteTool("地形", "降低地形", "terrain",   BuildToolMode.EditTerrain, "", "lower"),
+            new PaletteTool("地形", "开凿水渠", "water",     BuildToolMode.EditTerrain, "", "water"),
+            new PaletteTool("地形", "填平陆地", "terrain",   BuildToolMode.EditTerrain, "", "land"),
+
+            // 救灾与工具
+            new PaletteTool("救灾", "消防调度", "dispatch",  BuildToolMode.DispatchEmergency, ""),
+            new PaletteTool("救灾", "测试火情", "disaster",  BuildToolMode.TriggerDisaster,   "", "fire"),
+            new PaletteTool("救灾", "测试旋风", "disaster",  BuildToolMode.TriggerDisaster,   "", "tornado"),
+            new PaletteTool("救灾", "拆除",     "bulldoze",  BuildToolMode.Bulldoze,          ""),
+            new PaletteTool("救灾", "巡查地块", "query",     BuildToolMode.Inspect,           ""),
         };
 
         private YunjianNetClient _net;
         private CityMapState _mapState;
         private CityWorldRenderer _renderer;
+        private IsometricCameraController _cam;
 
         private GameObject _loginRoot;
         private GameObject _hudRoot;
@@ -61,31 +101,52 @@ namespace Yunjian.UI
 
         private Text _topCityTitle;
         private Text _topStatsText;
+        private Text _topRciText;
         private Text _topNetStatus;
+        private Text _undergroundBtnText;
         private Text _toolHintText;
         private Text _chatLogText;
         private InputField _chatInput;
-        private readonly List<string> _chatLines = new List<string>();
-        private readonly List<Image> _toolHighlights = new List<Image>();
+        private Transform _toolRowContainer;
 
-        public void Initialize(YunjianNetClient net, CityMapState mapState, CityWorldRenderer renderer)
+        private MinimapPanel _minimap;
+        private BudgetPanel _budgetPanel;
+        private NewsPopupPanel _newsPopup;
+
+        private readonly List<string> _chatLines = new List<string>();
+        private readonly List<Image> _catTabImages = new List<Image>();
+        private readonly List<Image> _toolCardImages = new List<Image>();
+        private readonly List<PaletteTool> _visibleTools = new List<PaletteTool>();
+        private int _currentCatIndex;
+
+        public void Initialize(YunjianNetClient net, CityMapState mapState, CityWorldRenderer renderer, IsometricCameraController cam)
         {
             _net = net;
             _mapState = mapState;
             _renderer = renderer;
+            _cam = cam;
 
             BuildCanvas();
 
             _mapState.OnStatsUpdated += RefreshHudStats;
             _mapState.OnMapRebuilt += () => RefreshHudStats(_mapState.Stats);
             _net.OnStatusChanged += HandleStatusChanged;
-            _net.OnServerError += msg => AppendChat($"[系统异常] {msg}");
-            _net.OnPresenceChanged += p => AppendChat($"[城池动态] {p.playerName} {(p.action == "joined" ? "进入" : "离开")}了城池（当前在线 {p.onlinePlayers} 人）");
+            _net.OnServerError += msg => AppendChat($"[系统提示] {msg}");
+            _net.OnPresenceChanged += p => AppendChat($"[城池动态] {p.playerName} {(p.action == "joined" ? "进入" : "离开")}了城池（在线 {p.onlinePlayers} 人）");
             _net.OnChatReceived += c => AppendChat($"{c.senderName}：{c.text}");
+            _net.OnNewsEvent += ev => { _newsPopup.Show(ev); AppendChat($"[云间早报] {ev.headline}"); };
+            _renderer.OnUndergroundViewChanged += ug =>
+            {
+                if (_undergroundBtnText != null) _undergroundBtnText.text = ug ? "返回地表(U)" : "地下管网(U)";
+            };
             _renderer.OnTileInspected += (cell, occ) =>
-                _toolHintText.text = $"巡查地格 ({cell.x}, {cell.y}) · 地形={_mapState.GetTerrain(cell.x, cell.y)} · 建筑={(string.IsNullOrEmpty(occ) ? "空地" : occ)}";
+            {
+                string powerStr = _mapState.IsUnpowered(cell.x, cell.y) ? "断电" : "正常";
+                string waterStr = _mapState.IsWatered(cell.x, cell.y) ? "已供水" : "未供水";
+                _toolHintText.text = $"巡查 ({cell.x},{cell.y}) · 地形={_mapState.GetTerrain(cell.x, cell.y)} H={_mapState.GetElevation(cell.x, cell.y)} · 建筑={(string.IsNullOrEmpty(occ) ? "空地" : occ)} · 电力={powerStr} · {waterStr}";
+            };
 
-            SelectTool(0);
+            SelectCategory(0);
             ShowLoginMenu();
         }
 
@@ -117,18 +178,15 @@ namespace Yunjian.UI
             _loginRoot.transform.SetParent(parent, false);
             TaoistUiFactory.Stretch(_loginRoot.GetComponent<RectTransform>(), 0, 0, 0, 0);
 
-            // Real Taoist city background
             var bg = TaoistUiFactory.CreatePanel(_loginRoot.transform, "Background", "city-day", new Color(0.84f, 0.89f, 0.86f, 1f));
             bg.preserveAspect = false;
             TaoistUiFactory.Stretch(bg.rectTransform, 0, 0, 0, 0);
 
-            // Subtle translucent veil for crisp readability
             var veil = new GameObject("Veil", typeof(RectTransform), typeof(Image));
             veil.transform.SetParent(_loginRoot.transform, false);
             veil.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.14f, 0.30f);
             TaoistUiFactory.Stretch(veil.GetComponent<RectTransform>(), 0, 0, 0, 0);
 
-            // Transparent Brand Logo at top center
             var logo = TaoistUiFactory.CreatePanel(_loginRoot.transform, "BrandLogo", "logo-primary", Color.clear);
             logo.preserveAspect = true;
             var logoRt = logo.rectTransform;
@@ -138,7 +196,6 @@ namespace Yunjian.UI
             logoRt.anchoredPosition = new Vector2(0, -28);
             logoRt.sizeDelta = new Vector2(680, 296);
 
-            // Main Taoist 9-sliced panel
             var panel = TaoistUiFactory.CreatePanel(_loginRoot.transform, "LoginPanel", "panel_main", TaoistUiFactory.PaperFallback);
             var pRt = panel.rectTransform;
             pRt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -146,7 +203,6 @@ namespace Yunjian.UI
             pRt.anchoredPosition = new Vector2(0, -110);
             pRt.sizeDelta = new Vector2(1180, 620);
 
-            // Left column: Login form
             var left = new GameObject("LeftForm", typeof(RectTransform));
             left.transform.SetParent(panel.transform, false);
             var lRt = left.GetComponent<RectTransform>();
@@ -155,7 +211,7 @@ namespace Yunjian.UI
             lRt.offsetMin = new Vector2(85, 68);
             lRt.offsetMax = new Vector2(-24, -76);
 
-            var title = TaoistUiFactory.CreateText(left.transform, "Title", "联机城池接入（全平台 WebSocket / HTTP）", 28, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
+            var title = TaoistUiFactory.CreateText(left.transform, "Title", "联机城池接入（全平台 WebSocket / HTTP）", 26, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
             SetAnchoredRow(title.rectTransform, 0, 44);
 
             _serverUrlInput = TaoistUiFactory.CreateInputField(left.transform, "ServerUrl", "服务端地址", _net.serverBaseUrl, 22);
@@ -170,13 +226,12 @@ namespace Yunjian.UI
             var loginBtn = TaoistUiFactory.CreateButton(left.transform, "LoginBtn", "登录并刷新联机城池", "button_primary", 24, OnClickLogin);
             SetAnchoredRow(loginBtn.GetComponent<RectTransform>(), -274, 68);
 
-            var offlineBtn = TaoistUiFactory.CreateButton(left.transform, "OfflineBtn", "本地离线预览（立即验美术）", "button_secondary", 22, OnClickOfflinePreview);
+            var offlineBtn = TaoistUiFactory.CreateButton(left.transform, "OfflineBtn", "本地离线预览（立即验美术与地下管网）", "button_secondary", 20, OnClickOfflinePreview);
             SetAnchoredRow(offlineBtn.GetComponent<RectTransform>(), -356, 60);
 
             _loginStatusText = TaoistUiFactory.CreateText(left.transform, "Status", $"平台：{YunjianNetClient.DetectPlatformTag()} · 就绪", 20, TaoistUiFactory.InkDark, TextAnchor.UpperLeft);
             SetAnchoredRow(_loginStatusText.GetComponent<RectTransform>(), -428, 52);
 
-            // Right column: Online city list + Create city
             var right = new GameObject("RightCities", typeof(RectTransform));
             right.transform.SetParent(panel.transform, false);
             var rRt = right.GetComponent<RectTransform>();
@@ -231,37 +286,50 @@ namespace Yunjian.UI
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);
             tbRt.pivot = new Vector2(0.5f, 1f);
-            tbRt.anchoredPosition = new Vector2(0, -10);
-            tbRt.sizeDelta = new Vector2(-24, 78);
+            tbRt.anchoredPosition = new Vector2(0, -8);
+            tbRt.sizeDelta = new Vector2(-24, 82);
 
-            _topCityTitle = TaoistUiFactory.CreateText(topBar.transform, "CityTitle", "云间城记", 28, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
-            _topCityTitle.rectTransform.anchorMin = new Vector2(0f, 0f);
-            _topCityTitle.rectTransform.anchorMax = new Vector2(0.24f, 1f);
-            _topCityTitle.rectTransform.offsetMin = new Vector2(24, 6);
-            _topCityTitle.rectTransform.offsetMax = new Vector2(0, -6);
+            _topCityTitle = TaoistUiFactory.CreateText(topBar.transform, "CityTitle", "云间城记", 24, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
+            _topCityTitle.rectTransform.anchorMin = new Vector2(0f, 0.45f);
+            _topCityTitle.rectTransform.anchorMax = new Vector2(0.20f, 1f);
+            _topCityTitle.rectTransform.offsetMin = new Vector2(20, 0);
+            _topCityTitle.rectTransform.offsetMax = Vector2.zero;
 
-            _topStatsText = TaoistUiFactory.CreateText(topBar.transform, "Stats", "银两 0 | 人口 0 | 电力 0/0 | 供水 0/0 | 在线 1", 22, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
-            _topStatsText.rectTransform.anchorMin = new Vector2(0.24f, 0f);
-            _topStatsText.rectTransform.anchorMax = new Vector2(0.76f, 1f);
+            _topNetStatus = TaoistUiFactory.CreateText(topBar.transform, "NetStatus", "就绪", 16, TaoistUiFactory.InkDark, TextAnchor.MiddleLeft);
+            _topNetStatus.rectTransform.anchorMin = new Vector2(0f, 0f);
+            _topNetStatus.rectTransform.anchorMax = new Vector2(0.20f, 0.45f);
+            _topNetStatus.rectTransform.offsetMin = new Vector2(20, 2);
+            _topNetStatus.rectTransform.offsetMax = Vector2.zero;
+
+            _topStatsText = TaoistUiFactory.CreateText(topBar.transform, "Stats", "银两 50,000 | 人口 0 | 灵电 0/0 | 供水 0/0", 20, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
+            _topStatsText.rectTransform.anchorMin = new Vector2(0.20f, 0.42f);
+            _topStatsText.rectTransform.anchorMax = new Vector2(0.70f, 1f);
             _topStatsText.rectTransform.offsetMin = Vector2.zero;
             _topStatsText.rectTransform.offsetMax = Vector2.zero;
 
-            _topNetStatus = TaoistUiFactory.CreateText(topBar.transform, "NetStatus", "就绪", 20, TaoistUiFactory.JadeAccent, TextAnchor.MiddleRight);
-            _topNetStatus.rectTransform.anchorMin = new Vector2(0.76f, 0f);
-            _topNetStatus.rectTransform.anchorMax = new Vector2(0.90f, 1f);
-            _topNetStatus.rectTransform.offsetMin = Vector2.zero;
-            _topNetStatus.rectTransform.offsetMax = new Vector2(-10, 0);
+            _topRciText = TaoistUiFactory.CreateText(topBar.transform, "RCI", "RCI需求：住 +0  商 +0  工 +0  |  1950年1月", 17, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
+            _topRciText.rectTransform.anchorMin = new Vector2(0.20f, 0f);
+            _topRciText.rectTransform.anchorMax = new Vector2(0.70f, 0.44f);
+            _topRciText.rectTransform.offsetMin = Vector2.zero;
+            _topRciText.rectTransform.offsetMax = Vector2.zero;
 
-            var menuBtn = TaoistUiFactory.CreateButton(topBar.transform, "MenuBtn", "切换城池", "button_secondary", 20, () =>
+            var ugBtn = TaoistUiFactory.CreateButton(topBar.transform, "UndergroundBtn", "地下管网(U)", "button_primary", 18, () =>
+                _renderer.SetUndergroundView(!_renderer.IsUndergroundView));
+            _undergroundBtnText = ugBtn.GetComponentInChildren<Text>();
+            AnchorTopBtn(ugBtn.GetComponent<RectTransform>(), 0.71f, 0.805f);
+
+            var budgetBtn = TaoistUiFactory.CreateButton(topBar.transform, "BudgetBtn", "财政预算", "button_secondary", 18, () =>
+                _budgetPanel.SetVisible(!_budgetPanel.IsOpen));
+            budgetBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+            AnchorTopBtn(budgetBtn.GetComponent<RectTransform>(), 0.81f, 0.895f);
+
+            var menuBtn = TaoistUiFactory.CreateButton(topBar.transform, "MenuBtn", "切换城池", "button_secondary", 18, () =>
             {
                 _net.Disconnect();
                 ShowLoginMenu();
             });
-            var mbRt = menuBtn.GetComponent<RectTransform>();
-            mbRt.anchorMin = new Vector2(0.91f, 0.14f);
-            mbRt.anchorMax = new Vector2(0.99f, 0.86f);
-            mbRt.offsetMin = Vector2.zero;
-            mbRt.offsetMax = Vector2.zero;
+            menuBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+            AnchorTopBtn(menuBtn.GetComponent<RectTransform>(), 0.90f, 0.99f);
 
             // Left-bottom multiplayer chat drawer
             var chatPanel = TaoistUiFactory.CreatePanel(_hudRoot.transform, "ChatPanel", "panel_content", new Color(0.95f, 0.92f, 0.85f, 0.90f));
@@ -269,28 +337,26 @@ namespace Yunjian.UI
             cpRt.anchorMin = new Vector2(0f, 0f);
             cpRt.anchorMax = new Vector2(0f, 0f);
             cpRt.pivot = new Vector2(0f, 0f);
-            cpRt.anchoredPosition = new Vector2(14, 152);
-            cpRt.sizeDelta = new Vector2(460, 260);
+            cpRt.anchoredPosition = new Vector2(14, 166);
+            cpRt.sizeDelta = new Vector2(440, 240);
 
-            _chatLogText = TaoistUiFactory.CreateText(chatPanel.transform, "ChatLog", "【城池公屏】欢迎来到云间城记！", 18, TaoistUiFactory.InkDark, TextAnchor.LowerLeft);
-            TaoistUiFactory.Stretch(_chatLogText.rectTransform, 34, 72, -34, -28);
+            _chatLogText = TaoistUiFactory.CreateText(chatPanel.transform, "ChatLog", "【城池公屏】欢迎来到云间城记 V2！", 17, TaoistUiFactory.InkDark, TextAnchor.LowerLeft);
+            TaoistUiFactory.Stretch(_chatLogText.rectTransform, 32, 68, -32, -24);
 
-            _chatInput = TaoistUiFactory.CreateInputField(chatPanel.transform, "ChatInput", "输入联机城池消息...", "", 18);
+            _chatInput = TaoistUiFactory.CreateInputField(chatPanel.transform, "ChatInput", "输入联机消息...", "", 17);
             var ciRt = _chatInput.GetComponent<RectTransform>();
             ciRt.anchorMin = new Vector2(0f, 0f);
             ciRt.anchorMax = new Vector2(0.74f, 0f);
             ciRt.pivot = new Vector2(0f, 0f);
-            ciRt.anchoredPosition = new Vector2(28, 22);
-            ciRt.sizeDelta = new Vector2(-28, 42);
+            ciRt.anchoredPosition = new Vector2(26, 20);
+            ciRt.sizeDelta = new Vector2(-26, 40);
 
-            var sendBtn = TaoistUiFactory.CreateButton(chatPanel.transform, "SendChatBtn", "发送", "button_primary", 18, () =>
+            var sendBtn = TaoistUiFactory.CreateButton(chatPanel.transform, "SendChatBtn", "发送", "button_primary", 17, () =>
             {
                 if (!string.IsNullOrWhiteSpace(_chatInput.text))
                 {
-                    if (_net.IsOnline)
-                        _net.SendChat(_chatInput.text);
-                    else
-                        AppendChat($"本地城主：{_chatInput.text}");
+                    if (_net.IsOnline) _net.SendChat(_chatInput.text);
+                    else AppendChat($"本地城主：{_chatInput.text}");
                     _chatInput.text = "";
                 }
             });
@@ -298,43 +364,121 @@ namespace Yunjian.UI
             sbRt.anchorMin = new Vector2(0.75f, 0f);
             sbRt.anchorMax = new Vector2(1f, 0f);
             sbRt.pivot = new Vector2(0f, 0f);
-            sbRt.anchoredPosition = new Vector2(0, 22);
-            sbRt.sizeDelta = new Vector2(-28, 42);
+            sbRt.anchoredPosition = new Vector2(0, 20);
+            sbRt.sizeDelta = new Vector2(-26, 40);
 
-            // Bottom construction toolbar
+            // Right-bottom interactive heatmap minimap
+            _minimap = _hudRoot.AddComponent<MinimapPanel>();
+            _minimap.Initialize(_hudRoot.transform, _mapState, _cam);
+
+            // Bottom categorized construction toolbar
             var bottomBar = TaoistUiFactory.CreatePanel(_hudRoot.transform, "BuildToolbar", "paper_tile", TaoistUiFactory.PaperFallback);
             var bbRt = bottomBar.rectTransform;
             bbRt.anchorMin = new Vector2(0f, 0f);
             bbRt.anchorMax = new Vector2(1f, 0f);
             bbRt.pivot = new Vector2(0.5f, 0f);
-            bbRt.anchoredPosition = new Vector2(0, 10);
-            bbRt.sizeDelta = new Vector2(-24, 132);
+            bbRt.anchoredPosition = new Vector2(0, 8);
+            bbRt.sizeDelta = new Vector2(-24, 150);
 
-            _toolHintText = TaoistUiFactory.CreateText(bottomBar.transform, "ToolHint", "左键/点击放置建筑 · 右键/单指拖拽平移 · 滚轮/双指缩放", 18, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
-            _toolHintText.rectTransform.anchorMin = new Vector2(0f, 1f);
-            _toolHintText.rectTransform.anchorMax = new Vector2(1f, 1f);
-            _toolHintText.rectTransform.pivot = new Vector2(0.5f, 1f);
-            _toolHintText.rectTransform.anchoredPosition = new Vector2(0, -4);
-            _toolHintText.rectTransform.sizeDelta = new Vector2(-36, 26);
+            // Category Tabs Row
+            var catRow = new GameObject("CategoryTabs", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            catRow.transform.SetParent(bottomBar.transform, false);
+            var crRt = catRow.GetComponent<RectTransform>();
+            crRt.anchorMin = new Vector2(0f, 1f);
+            crRt.anchorMax = new Vector2(0.42f, 1f);
+            crRt.pivot = new Vector2(0f, 1f);
+            crRt.anchoredPosition = new Vector2(16, -6);
+            crRt.sizeDelta = new Vector2(0, 36);
+            var cHlg = catRow.GetComponent<HorizontalLayoutGroup>();
+            cHlg.spacing = 6;
+            cHlg.childForceExpandWidth = true;
+            cHlg.childForceExpandHeight = true;
+
+            _catTabImages.Clear();
+            for (int i = 0; i < Categories.Length; i++)
+            {
+                int ci = i;
+                var tabBtn = TaoistUiFactory.CreateButton(catRow.transform, "Tab_" + Categories[i], Categories[i], "tab_normal", 18, () => SelectCategory(ci));
+                tabBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+                _catTabImages.Add(tabBtn.GetComponent<Image>());
+            }
+
+            _toolHintText = TaoistUiFactory.CreateText(bottomBar.transform, "ToolHint", "左键放置 · 右键/单指平移 · 滚轮/双指缩放 · 按 U 切地下管网", 17, TaoistUiFactory.JadeAccent, TextAnchor.MiddleRight);
+            var thRt = _toolHintText.rectTransform;
+            thRt.anchorMin = new Vector2(0.43f, 1f);
+            thRt.anchorMax = new Vector2(1f, 1f);
+            thRt.pivot = new Vector2(0.5f, 1f);
+            thRt.anchoredPosition = new Vector2(0, -6);
+            thRt.sizeDelta = new Vector2(-36, 36);
 
             var row = new GameObject("ToolRow", typeof(RectTransform), typeof(HorizontalLayoutGroup));
             row.transform.SetParent(bottomBar.transform, false);
-            TaoistUiFactory.Stretch(row.GetComponent<RectTransform>(), 16, 8, -16, -30);
+            TaoistUiFactory.Stretch(row.GetComponent<RectTransform>(), 16, 8, -16, -46);
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 8;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
+            _toolRowContainer = row.transform;
 
-            _toolHighlights.Clear();
-            for (int i = 0; i < DefaultTools.Length; i++)
+            // Illustrated Newspaper Popup & Budget Modal
+            _newsPopup = _hudRoot.AddComponent<NewsPopupPanel>();
+            _newsPopup.Initialize(_hudRoot.transform);
+
+            _budgetPanel = _hudRoot.AddComponent<BudgetPanel>();
+            _budgetPanel.Initialize(_hudRoot.transform);
+            _budgetPanel.OnApplyBudget += (r, c, i, svc, trn, bond) =>
+            {
+                if (_net.IsOnline)
+                    _net.SendSetBudget(r, c, i, svc, trn, bond);
+                else
+                {
+                    if (_mapState.Stats.budget == null) _mapState.Stats.budget = new BudgetPolicyDto();
+                    _mapState.Stats.budget.taxResidential = r;
+                    _mapState.Stats.budget.taxCommercial = c;
+                    _mapState.Stats.budget.taxIndustrial = i;
+                    if (bond == "issue") { _mapState.Stats.budget.bondDebt += 10000; _mapState.Stats.treasury += 10000; }
+                    else if (bond == "repay" && _mapState.Stats.budget.bondDebt >= 10000 && _mapState.Stats.treasury >= 10000)
+                    {
+                        _mapState.Stats.budget.bondDebt -= 10000; _mapState.Stats.treasury -= 10000;
+                    }
+                    RefreshHudStats(_mapState.Stats);
+                }
+            };
+        }
+
+        private void SelectCategory(int catIndex)
+        {
+            _currentCatIndex = Mathf.Clamp(catIndex, 0, Categories.Length - 1);
+            string cat = Categories[_currentCatIndex];
+
+            Sprite tabNorm = ArtCatalog.Instance.LoadUiSprite("tab_normal");
+            Sprite tabSel = ArtCatalog.Instance.LoadUiSprite("tab_selected");
+            for (int i = 0; i < _catTabImages.Count; i++)
+            {
+                if (tabNorm != null && tabSel != null)
+                    _catTabImages[i].sprite = (i == _currentCatIndex) ? tabSel : tabNorm;
+                _catTabImages[i].color = (i == _currentCatIndex) ? new Color(1f, 0.97f, 0.86f, 1f) : Color.white;
+            }
+
+            for (int i = _toolRowContainer.childCount - 1; i >= 0; i--)
+                Destroy(_toolRowContainer.GetChild(i).gameObject);
+
+            _visibleTools.Clear();
+            _toolCardImages.Clear();
+            foreach (var t in AllTools)
+            {
+                if (t.category == cat) _visibleTools.Add(t);
+            }
+
+            for (int i = 0; i < _visibleTools.Count; i++)
             {
                 int idx = i;
-                var tool = DefaultTools[i];
-                var card = TaoistUiFactory.CreatePanel(row.transform, $"Tool_{tool.label}", "list_card_normal", new Color(0.92f, 0.89f, 0.82f, 1f));
+                var tool = _visibleTools[i];
+                var card = TaoistUiFactory.CreatePanel(_toolRowContainer, $"Tool_{tool.label}", "list_card_normal", new Color(0.92f, 0.89f, 0.82f, 1f));
                 var btn = card.gameObject.AddComponent<Button>();
                 btn.targetGraphic = card;
                 btn.onClick.AddListener(() => SelectTool(idx));
-                _toolHighlights.Add(card);
+                _toolCardImages.Add(card);
 
                 var icon = TaoistUiFactory.CreatePanel(card.transform, "Icon", tool.iconId, Color.clear);
                 icon.preserveAspect = true;
@@ -342,34 +486,37 @@ namespace Yunjian.UI
                 iRt.anchorMin = new Vector2(0.5f, 1f);
                 iRt.anchorMax = new Vector2(0.5f, 1f);
                 iRt.pivot = new Vector2(0.5f, 1f);
-                iRt.anchoredPosition = new Vector2(0, -8);
-                iRt.sizeDelta = new Vector2(54, 54);
+                iRt.anchoredPosition = new Vector2(0, -6);
+                iRt.sizeDelta = new Vector2(52, 52);
 
-                var lbl = TaoistUiFactory.CreateText(card.transform, "Name", tool.label, 18, TaoistUiFactory.InkDark, TextAnchor.LowerCenter);
-                TaoistUiFactory.Stretch(lbl.rectTransform, 4, 6, -4, -58);
+                var lbl = TaoistUiFactory.CreateText(card.transform, "Name", tool.label, 17, TaoistUiFactory.InkDark, TextAnchor.LowerCenter);
+                TaoistUiFactory.Stretch(lbl.rectTransform, 4, 6, -4, -54);
             }
+
+            if (_visibleTools.Count > 0) SelectTool(0);
         }
 
         private void SelectTool(int idx)
         {
-            if (idx < 0 || idx >= DefaultTools.Length) return;
-            var tool = DefaultTools[idx];
+            if (idx < 0 || idx >= _visibleTools.Count) return;
+            var tool = _visibleTools[idx];
             _renderer.CurrentMode = tool.mode;
             _renderer.SelectedAssetId = tool.assetId;
+            _renderer.SelectedSubAction = tool.subAction;
+            if (tool.preferUnderground && !_renderer.IsUndergroundView)
+                _renderer.SetUndergroundView(true);
+            else if (!tool.preferUnderground && _renderer.IsUndergroundView && tool.category != "地下")
+                _renderer.SetUndergroundView(false);
 
             Sprite normalSp = ArtCatalog.Instance.LoadUiSprite("list_card_normal");
             Sprite selSp = ArtCatalog.Instance.LoadUiSprite("list_card_selected");
-            for (int i = 0; i < _toolHighlights.Count; i++)
+            for (int i = 0; i < _toolCardImages.Count; i++)
             {
-                var img = _toolHighlights[i];
                 if (normalSp != null && selSp != null)
-                    img.sprite = (i == idx) ? selSp : normalSp;
-                img.color = (i == idx) ? new Color(1f, 0.96f, 0.85f, 1f) : Color.white;
+                    _toolCardImages[i].sprite = (i == idx) ? selSp : normalSp;
+                _toolCardImages[i].color = (i == idx) ? new Color(1f, 0.96f, 0.85f, 1f) : Color.white;
             }
-
-            _toolHintText.text = tool.mode == BuildToolMode.PlaceBuilding
-                ? $"当前建造：{tool.label}（{tool.assetId}）· 点击绿格放置，联机实时同步给所有在线城主"
-                : (tool.mode == BuildToolMode.Bulldoze ? "当前工具：拆除 · 点击已有建筑移除" : "当前工具：巡查 · 点击地块查看详情");
+            _toolHintText.text = $"当前工具：【{tool.category}】{tool.label} · 点击地图执行，联机实时同步给所有在线城主";
         }
 
         private void OnClickLogin()
@@ -398,14 +545,8 @@ namespace Yunjian.UI
             }
             _net.CreateCity(_cityNameInput.text, 24, 24, resp =>
             {
-                if (resp != null && resp.ok && resp.city != null)
-                {
-                    EnterOnlineCity(resp.city.cityId);
-                }
-                else
-                {
-                    _loginStatusText.text = "创建城池失败：" + (resp?.error ?? "网络错误");
-                }
+                if (resp != null && resp.ok && resp.city != null) EnterOnlineCity(resp.city.cityId);
+                else _loginStatusText.text = "创建城池失败：" + (resp?.error ?? "网络错误");
             });
         }
 
@@ -414,7 +555,7 @@ namespace Yunjian.UI
             _mapState.LoadOfflineDemoCity();
             ShowHud();
             _topNetStatus.text = "本地离线预览";
-            AppendChat("已进入本地离线预览模式（可直接验证全部道家 Q 版美术和等距建造）");
+            AppendChat("已进入本地离线预览（按 U 可随时切换地下供水管网视图）");
         }
 
         private void RefreshCityList()
@@ -434,7 +575,7 @@ namespace Yunjian.UI
                 foreach (var c in resp.cities)
                 {
                     string cid = c.cityId;
-                    string label = $"{c.name}（城主：{c.ownerName} · 建筑 {c.buildingCount} · 在线 {c.onlinePlayers} 人）";
+                    string label = $"{c.name}（人口 {c.population} · 建筑 {c.buildingCount} · 在线 {c.onlinePlayers} 人）";
                     var btn = TaoistUiFactory.CreateButton(_cityListContainer, $"City_{cid}", label, "list_row_normal", 20, () => EnterOnlineCity(cid));
                     btn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
                     btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 56;
@@ -465,8 +606,13 @@ namespace Yunjian.UI
         {
             if (st == null || _topStatsText == null) return;
             _topCityTitle.text = _mapState.CityName;
-            _topStatsText.text = $"银两 {st.treasury:N0}  |  人口 {st.population:N0}  |  灵电 {st.powerProduced}/{st.powerDemand}  |  供水 {st.waterProduced}/{st.waterDemand}  |  在线 {st.onlinePlayers} 人";
+            string powerAlert = st.unpoweredCount > 0 ? $" (断电{st.unpoweredCount})" : "";
+            _topStatsText.text = $"银两 {st.treasury:N0} | 人口 {st.population:N0} | 灵电 {st.powerProduced}/{st.powerDemand}{powerAlert} | 供水 {st.waterProduced}/{st.waterDemand} | 在线 {st.onlinePlayers}人";
+            _topRciText.text = $"RCI 需求：住宅 {FormatSigned(st.rciR)}  商业 {FormatSigned(st.rciC)}  工业 {FormatSigned(st.rciI)}  |  {st.gameYear}年{st.gameMonth}月  |  供水覆盖 {st.wateredTileCount}格";
+            _budgetPanel?.SyncFromStats(st);
         }
+
+        private static string FormatSigned(int v) => v >= 0 ? $"+{v}" : v.ToString();
 
         private void HandleStatusChanged(string msg)
         {
@@ -478,8 +624,15 @@ namespace Yunjian.UI
         {
             _chatLines.Add(line);
             while (_chatLines.Count > 7) _chatLines.RemoveAt(0);
-            if (_chatLogText != null)
-                _chatLogText.text = string.Join("\n", _chatLines);
+            if (_chatLogText != null) _chatLogText.text = string.Join("\n", _chatLines);
+        }
+
+        private static void AnchorTopBtn(RectTransform rt, float minX, float maxX)
+        {
+            rt.anchorMin = new Vector2(minX, 0.14f);
+            rt.anchorMax = new Vector2(maxX, 0.86f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
         }
 
         private static void SetAnchoredRow(RectTransform rt, float topOffsetY, float height)

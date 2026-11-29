@@ -11,33 +11,69 @@ namespace Yunjian.World
     {
         Inspect,
         PlaceBuilding,
+        PlaceZone,
+        PlaceUndergroundPipe,
+        EditTerrain,
+        TriggerDisaster,
+        DispatchEmergency,
         Bulldoze
     }
 
     /// <summary>
-    /// Renders the 2.5D isometric city terrain, buildings, and interactive footprint preview
-    /// directly from the imported Yun Jian Cheng Ji art pack.
+    /// Renders the full 2.5D isometric city:
+    ///   - Terrain + flowing jade water animation (water-flow-00..05)
+    ///   - Zone ground surfaces (zone-residential/commercial/industrial)
+    ///   - Auto-tiled roads/power lines & multi-tile buildings
+    ///   - Underground dual-view (xund-10..1e pipes + served-ground467 watered coverage)
+    ///   - Pulsing unpowered-386 warning markers & animated fire/tornado disaster FX
     /// </summary>
     public class CityWorldRenderer : MonoBehaviour
     {
         public CityMapState MapState { get; private set; }
         public BuildToolMode CurrentMode { get; set; } = BuildToolMode.PlaceBuilding;
         public string SelectedAssetId { get; set; } = "xbld-70";
+        public string SelectedSubAction { get; set; } = "";
+        public bool IsUndergroundView { get; private set; }
 
         public event Action<string, int, int, int, int> OnRequestPlace;
-        public event Action<int, int> OnRequestBulldoze;
+        public event Action<string, int, int> OnRequestPlaceZone;
+        public event Action<string, int, int> OnRequestPlaceUnderground;
+        public event Action<string, int, int> OnRequestEditTerrain;
+        public event Action<string, int, int> OnRequestTriggerDisaster;
+        public event Action<int, int> OnRequestDispatchEmergency;
+        public event Action<int, int, bool> OnRequestBulldoze;
         public event Action<Vector2Int, string> OnTileInspected;
+        public event Action<bool> OnUndergroundViewChanged;
 
         private Transform _terrainRoot;
+        private Transform _zoneRoot;
+        private Transform _servedWaterRoot;
+        private Transform _undergroundRoot;
         private Transform _buildingsRoot;
+        private Transform _markersRoot;
+        private Transform _disastersRoot;
         private Transform _cursorRoot;
         private SpriteRenderer _cursorRenderer;
+
         private Sprite _cursorValidSprite;
         private Sprite _cursorInvalidSprite;
         private Sprite _cursorHoverSprite;
+        private Sprite _unpoweredSprite;
+        private Sprite _servedWaterSprite;
+        private readonly List<Sprite> _waterFrames = new List<Sprite>();
+        private readonly List<Sprite> _fireFrames = new List<Sprite>();
+        private readonly List<Sprite> _tornadoFrames = new List<Sprite>();
 
+        private readonly Dictionary<Vector2Int, SpriteRenderer> _terrainRenderers = new Dictionary<Vector2Int, SpriteRenderer>();
+        private readonly List<SpriteRenderer> _waterTileRenderers = new List<SpriteRenderer>();
+        private readonly Dictionary<Vector2Int, GameObject> _zoneObjects = new Dictionary<Vector2Int, GameObject>();
+        private readonly Dictionary<string, SpriteRenderer> _buildingRenderers = new Dictionary<string, SpriteRenderer>();
         private readonly Dictionary<string, GameObject> _buildingObjects = new Dictionary<string, GameObject>();
-        private Vector2Int _lastHoverCell = new Vector2Int(-999, -999);
+        private readonly List<SpriteRenderer> _unpoweredMarkerRenderers = new List<SpriteRenderer>();
+        private readonly List<(string kind, SpriteRenderer sr)> _disasterRenderers = new List<(string, SpriteRenderer)>();
+
+        private float _animTimer;
+        private int _animFrame;
         private Vector3 _pointerDownPos;
         private bool _pointerDownOnWorld;
 
@@ -46,41 +82,95 @@ namespace Yunjian.World
             MapState = state;
             MapState.OnMapRebuilt += RebuildVisuals;
             MapState.OnBuildingAdded += SpawnBuildingVisual;
+            MapState.OnBuildingUpdated += UpdateBuildingVisual;
             MapState.OnBuildingDeleted += DestroyBuildingVisual;
+            MapState.OnZoneChanged += HandleZoneChanged;
+            MapState.OnUndergroundChanged += RebuildUndergroundLayer;
+            MapState.OnTerrainChanged += HandleTerrainChanged;
+            MapState.OnDisastersChanged += RebuildDisasterLayer;
+            MapState.OnStatsUpdated += _ => { RebuildUnpoweredMarkers(); RebuildServedWaterLayer(); };
 
-            _terrainRoot = new GameObject("TerrainLayer").transform;
-            _terrainRoot.SetParent(transform, false);
-
-            _buildingsRoot = new GameObject("BuildingsLayer").transform;
-            _buildingsRoot.SetParent(transform, false);
-
-            _cursorRoot = new GameObject("CursorLayer").transform;
-            _cursorRoot.SetParent(transform, false);
+            _terrainRoot = CreateLayer("TerrainLayer");
+            _zoneRoot = CreateLayer("ZoneLayer");
+            _servedWaterRoot = CreateLayer("ServedWaterLayer");
+            _undergroundRoot = CreateLayer("UndergroundLayer");
+            _buildingsRoot = CreateLayer("BuildingsLayer");
+            _markersRoot = CreateLayer("UnpoweredMarkersLayer");
+            _disastersRoot = CreateLayer("DisastersLayer");
+            _cursorRoot = CreateLayer("CursorLayer");
 
             var cursorGo = new GameObject("TileCursor");
             cursorGo.transform.SetParent(_cursorRoot, false);
             _cursorRenderer = cursorGo.AddComponent<SpriteRenderer>();
             _cursorRenderer.sortingOrder = 25000;
 
+            LoadSharedSprites();
+            SetUndergroundView(false);
+        }
+
+        private void LoadSharedSprites()
+        {
             _cursorValidSprite = ArtCatalog.Instance.LoadUiSprite("footprint_valid");
             _cursorInvalidSprite = ArtCatalog.Instance.LoadUiSprite("footprint_invalid");
             _cursorHoverSprite = ArtCatalog.Instance.LoadUiSprite("tile_hover");
+            _unpoweredSprite = ArtCatalog.Instance.LoadWorldSprite("unpowered-386");
+            _servedWaterSprite = ArtCatalog.Instance.LoadWorldSprite("served-ground467");
+
+            _waterFrames.Clear();
+            for (int i = 0; i < 6; i++)
+            {
+                var sp = ArtCatalog.Instance.LoadWorldSprite($"water-flow-{i:D2}");
+                if (sp != null) _waterFrames.Add(sp);
+            }
+            _fireFrames.Clear();
+            for (int i = 0; i < 4; i++)
+            {
+                var sp = ArtCatalog.Instance.LoadWorldSprite($"fx-fire-{i:D2}");
+                if (sp != null) _fireFrames.Add(sp);
+            }
+            _tornadoFrames.Clear();
+            for (int i = 0; i < 3; i++)
+            {
+                var sp = ArtCatalog.Instance.LoadWorldSprite($"fx-tornado-{i:D2}");
+                if (sp != null) _tornadoFrames.Add(sp);
+            }
         }
 
-        private void OnDestroy()
+        private Transform CreateLayer(string name)
         {
-            if (MapState != null)
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            return go.transform;
+        }
+
+        public void SetUndergroundView(bool underground)
+        {
+            IsUndergroundView = underground;
+            if (_undergroundRoot != null) _undergroundRoot.gameObject.SetActive(underground);
+            if (_servedWaterRoot != null) _servedWaterRoot.gameObject.SetActive(underground);
+
+            Color bldTint = underground ? new Color(0.65f, 0.72f, 0.78f, 0.22f) : Color.white;
+            foreach (var sr in _buildingRenderers.Values)
             {
-                MapState.OnMapRebuilt -= RebuildVisuals;
-                MapState.OnBuildingAdded -= SpawnBuildingVisual;
-                MapState.OnBuildingDeleted -= DestroyBuildingVisual;
+                if (sr != null) sr.color = bldTint;
             }
+            Color terTint = underground ? new Color(0.45f, 0.50f, 0.54f, 0.75f) : Color.white;
+            foreach (var sr in _terrainRenderers.Values)
+            {
+                if (sr != null) sr.color = terTint;
+            }
+            OnUndergroundViewChanged?.Invoke(underground);
         }
 
         public void RebuildVisuals()
         {
             ClearChildren(_terrainRoot);
+            ClearChildren(_zoneRoot);
             ClearChildren(_buildingsRoot);
+            _terrainRenderers.Clear();
+            _waterTileRenderers.Clear();
+            _zoneObjects.Clear();
+            _buildingRenderers.Clear();
             _buildingObjects.Clear();
 
             if (MapState == null) return;
@@ -89,16 +179,19 @@ namespace Yunjian.World
             {
                 for (int y = 0; y < MapState.Height; y++)
                 {
-                    string terrainId = MapState.GetTerrain(x, y);
-                    int elev = MapState.GetElevation(x, y);
-                    SpawnTerrainTile(x, y, terrainId, elev);
+                    SpawnTerrainTile(x, y, MapState.GetTerrain(x, y), MapState.GetElevation(x, y));
                 }
             }
-
+            foreach (var z in MapState.Zones.Values)
+                SpawnZoneVisual(z);
             foreach (var b in MapState.Buildings)
-            {
                 SpawnBuildingVisual(b);
-            }
+
+            RebuildUndergroundLayer();
+            RebuildServedWaterLayer();
+            RebuildUnpoweredMarkers();
+            RebuildDisasterLayer();
+            SetUndergroundView(IsUndergroundView);
         }
 
         private void SpawnTerrainTile(int x, int y, string terrainId, int elev)
@@ -108,24 +201,134 @@ namespace Yunjian.World
             go.transform.position = IsometricGrid.GridToWorld(x, y, elev);
 
             var sr = go.AddComponent<SpriteRenderer>();
-            Sprite sp = ArtCatalog.Instance.LoadWorldSprite(terrainId);
-            if (sp == null) sp = ArtCatalog.Instance.LoadWorldSprite("xter-00");
-            sr.sprite = sp;
+            bool isWater = terrainId == "xter-10" || terrainId.StartsWith("xter-3");
+            Sprite sp = (isWater && _waterFrames.Count > 0)
+                ? _waterFrames[0]
+                : (ArtCatalog.Instance.LoadWorldSprite(terrainId) ?? ArtCatalog.Instance.LoadWorldSprite("xter-00"));
+            sr.sprite = sp ?? CreateFallbackDiamondSprite(isWater ? new Color(0.28f, 0.56f, 0.68f, 1f) : new Color(0.55f, 0.72f, 0.52f, 1f));
             sr.sortingOrder = IsometricGrid.ComputeSortingOrder(x, y, 1, 1, 0);
 
-            if (sp == null)
+            _terrainRenderers[new Vector2Int(x, y)] = sr;
+            if (isWater) _waterTileRenderers.Add(sr);
+        }
+
+        private void HandleTerrainChanged(TileCellDto cell)
+        {
+            var key = new Vector2Int(cell.x, cell.y);
+            if (_terrainRenderers.TryGetValue(key, out var sr) && sr != null)
             {
-                // Clean fallback diamond tint if art pack hasn't been synced yet
-                sr.sprite = CreateFallbackDiamondSprite(terrainId == "xter-10"
-                    ? new Color(0.28f, 0.56f, 0.68f, 1f)
-                    : new Color(0.55f, 0.72f, 0.52f, 1f));
+                _waterTileRenderers.Remove(sr);
+                Destroy(sr.gameObject);
+                _terrainRenderers.Remove(key);
+            }
+            SpawnTerrainTile(cell.x, cell.y, cell.terrainId, cell.elevation);
+            SetUndergroundView(IsUndergroundView);
+        }
+
+        private void HandleZoneChanged(ZoneCellDto zone, bool removed)
+        {
+            var key = new Vector2Int(zone.x, zone.y);
+            if (_zoneObjects.TryGetValue(key, out var old))
+            {
+                _zoneObjects.Remove(key);
+                if (old != null) Destroy(old);
+            }
+            if (!removed) SpawnZoneVisual(zone);
+        }
+
+        private void SpawnZoneVisual(ZoneCellDto z)
+        {
+            var key = new Vector2Int(z.x, z.y);
+            var go = new GameObject($"Zone_{z.x}_{z.y}");
+            go.transform.SetParent(_zoneRoot, false);
+            go.transform.position = IsometricGrid.GridToWorld(z.x, z.y, MapState.GetElevation(z.x, z.y));
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = ArtCatalog.Instance.LoadWorldSprite(z.zoneId) ?? CreateFallbackDiamondSprite(new Color(0.45f, 0.85f, 0.50f, 0.5f));
+            sr.sortingOrder = IsometricGrid.ComputeSortingOrder(z.x, z.y, 1, 1, 2);
+            _zoneObjects[key] = go;
+        }
+
+        private void RebuildUndergroundLayer()
+        {
+            ClearChildren(_undergroundRoot);
+            if (MapState == null) return;
+
+            foreach (var u in MapState.Underground.Values)
+            {
+                var go = new GameObject($"Pipe_{u.x}_{u.y}");
+                go.transform.SetParent(_undergroundRoot, false);
+                go.transform.position = IsometricGrid.GridToWorld(u.x, u.y, MapState.GetElevation(u.x, u.y));
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = ArtCatalog.Instance.LoadWorldSprite(u.assetId) ?? ArtCatalog.Instance.LoadWorldSprite("xund-10");
+                sr.color = u.watered ? new Color(0.55f, 0.92f, 1f, 1f) : new Color(0.85f, 0.75f, 0.65f, 0.92f);
+                sr.sortingOrder = IsometricGrid.ComputeSortingOrder(u.x, u.y, 1, 1, 14);
+            }
+        }
+
+        private void RebuildServedWaterLayer()
+        {
+            ClearChildren(_servedWaterRoot);
+            if (MapState == null || _servedWaterSprite == null) return;
+
+            foreach (var c in MapState.WateredCoords)
+            {
+                var go = new GameObject($"Watered_{c.x}_{c.y}");
+                go.transform.SetParent(_servedWaterRoot, false);
+                go.transform.position = IsometricGrid.GridToWorld(c.x, c.y, MapState.GetElevation(c.x, c.y));
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = _servedWaterSprite;
+                sr.color = new Color(0.5f, 0.9f, 1f, 0.45f);
+                sr.sortingOrder = IsometricGrid.ComputeSortingOrder(c.x, c.y, 1, 1, 12);
+            }
+        }
+
+        private void RebuildUnpoweredMarkers()
+        {
+            ClearChildren(_markersRoot);
+            _unpoweredMarkerRenderers.Clear();
+            if (MapState == null || _unpoweredSprite == null) return;
+
+            foreach (var c in MapState.UnpoweredCoords)
+            {
+                var go = new GameObject($"Unpowered_{c.x}_{c.y}");
+                go.transform.SetParent(_markersRoot, false);
+                go.transform.position = IsometricGrid.GridToWorld(c.x, c.y, MapState.GetElevation(c.x, c.y)) + new Vector3(0f, 0.85f, 0f);
+                go.transform.localScale = Vector3.one * 0.65f;
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = _unpoweredSprite;
+                sr.sortingOrder = 22000;
+                _unpoweredMarkerRenderers.Add(sr);
+            }
+        }
+
+        private void RebuildDisasterLayer()
+        {
+            ClearChildren(_disastersRoot);
+            _disasterRenderers.Clear();
+            if (MapState == null) return;
+
+            foreach (var d in MapState.Disasters)
+            {
+                var go = new GameObject($"Disaster_{d.kind}_{d.x}_{d.y}");
+                go.transform.SetParent(_disastersRoot, false);
+                go.transform.position = IsometricGrid.GridToWorld(d.x, d.y, MapState.GetElevation(d.x, d.y));
+
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = d.kind == "tornado"
+                    ? (_tornadoFrames.Count > 0 ? _tornadoFrames[0] : null)
+                    : (_fireFrames.Count > 0 ? _fireFrames[0] : null);
+                sr.sortingOrder = 23000;
+                _disasterRenderers.Add((d.kind, sr));
             }
         }
 
         private void SpawnBuildingVisual(BuildingInstanceDto b)
         {
-            if (b == null || string.IsNullOrEmpty(b.instanceId)) return;
-            if (_buildingObjects.ContainsKey(b.instanceId)) return;
+            if (b == null || string.IsNullOrEmpty(b.instanceId) || _buildingObjects.ContainsKey(b.instanceId)) return;
 
             var entry = ArtCatalog.Instance.GetWorldEntry(b.assetId);
             int fw = b.w > 0 ? b.w : (entry != null ? entry.footprintW : 1);
@@ -137,23 +340,28 @@ namespace Yunjian.World
             go.transform.position = IsometricGrid.FootprintCenterToWorld(b.x, b.y, fw, fh, elev);
 
             var sr = go.AddComponent<SpriteRenderer>();
-            Sprite sp = ArtCatalog.Instance.LoadWorldSprite(b.assetId);
-            if (sp == null)
-            {
-                sp = CreateFallbackDiamondSprite(new Color(0.84f, 0.77f, 0.60f, 1f));
-            }
-            sr.sprite = sp;
-
-            bool isSurfaceNetwork = entry != null &&
-                (entry.family.StartsWith("surface-") || entry.assetId.StartsWith("xbld-1d") || entry.assetId.StartsWith("xbld-1e"));
-            int layerOffset = isSurfaceNetwork ? 4 : 10;
-            sr.sortingOrder = IsometricGrid.ComputeSortingOrder(b.x, b.y, fw, fh, layerOffset);
+            sr.sprite = ArtCatalog.Instance.LoadWorldSprite(b.assetId) ?? CreateFallbackDiamondSprite(new Color(0.84f, 0.77f, 0.60f, 1f));
+            bool isSurfaceNetwork = entry != null && (entry.family.StartsWith("surface-") || b.assetId.StartsWith("xbld-1d") || b.assetId.StartsWith("xbld-1e"));
+            sr.sortingOrder = IsometricGrid.ComputeSortingOrder(b.x, b.y, fw, fh, isSurfaceNetwork ? 4 : 10);
+            sr.color = IsUndergroundView ? new Color(0.65f, 0.72f, 0.78f, 0.22f) : Color.white;
 
             _buildingObjects[b.instanceId] = go;
+            _buildingRenderers[b.instanceId] = sr;
+        }
+
+        private void UpdateBuildingVisual(BuildingInstanceDto b)
+        {
+            if (b == null || string.IsNullOrEmpty(b.instanceId)) return;
+            if (_buildingRenderers.TryGetValue(b.instanceId, out var sr) && sr != null)
+            {
+                var sp = ArtCatalog.Instance.LoadWorldSprite(b.assetId);
+                if (sp != null) sr.sprite = sp;
+            }
         }
 
         private void DestroyBuildingVisual(string instanceId)
         {
+            _buildingRenderers.Remove(instanceId);
             if (_buildingObjects.TryGetValue(instanceId, out var go))
             {
                 _buildingObjects.Remove(instanceId);
@@ -165,11 +373,16 @@ namespace Yunjian.World
         {
             if (MapState == null || Camera.main == null) return;
 
-            bool overUi = IsPointerOverUi();
-            Vector3 screenPos = Input.mousePosition;
-            if (Input.touchCount == 1)
-                screenPos = Input.GetTouch(0).position;
+            // 快捷键 U 切换地上 / 地下管网视图
+            if (Input.GetKeyDown(KeyCode.U) && (EventSystem.current == null || EventSystem.current.currentSelectedGameObject == null))
+            {
+                SetUndergroundView(!IsUndergroundView);
+            }
 
+            UpdateAnimations();
+
+            bool overUi = IsPointerOverUi();
+            Vector3 screenPos = Input.touchCount == 1 ? (Vector3)Input.GetTouch(0).position : Input.mousePosition;
             Vector3 worldPos = Camera.main.ScreenToWorldPoint(screenPos);
             worldPos.z = 0f;
             Vector2Int cell = IsometricGrid.WorldToGrid(worldPos);
@@ -190,8 +403,47 @@ namespace Yunjian.World
             {
                 _pointerDownOnWorld = false;
                 if (!overUi && Vector3.Distance(_pointerDownPos, Input.mousePosition) < 14f)
-                {
                     HandlePrimaryTileAction(cell);
+            }
+        }
+
+        private void UpdateAnimations()
+        {
+            _animTimer += Time.deltaTime;
+            if (_animTimer >= 0.22f)
+            {
+                _animTimer = 0f;
+                _animFrame++;
+
+                if (_waterFrames.Count > 0)
+                {
+                    Sprite wSp = _waterFrames[_animFrame % _waterFrames.Count];
+                    for (int i = 0; i < _waterTileRenderers.Count; i++)
+                    {
+                        if (_waterTileRenderers[i] != null)
+                            _waterTileRenderers[i].sprite = wSp;
+                    }
+                }
+                for (int i = 0; i < _disasterRenderers.Count; i++)
+                {
+                    var (kind, sr) = _disasterRenderers[i];
+                    if (sr == null) continue;
+                    if (kind == "tornado" && _tornadoFrames.Count > 0)
+                        sr.sprite = _tornadoFrames[_animFrame % _tornadoFrames.Count];
+                    else if (_fireFrames.Count > 0)
+                        sr.sprite = _fireFrames[_animFrame % _fireFrames.Count];
+                }
+            }
+
+            // 断电告警轻微呼吸闪烁
+            if (_unpoweredMarkerRenderers.Count > 0)
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.time * 5.2f);
+                Color c = new Color(1f, 1f, 1f, pulse);
+                for (int i = 0; i < _unpoweredMarkerRenderers.Count; i++)
+                {
+                    if (_unpoweredMarkerRenderers[i] != null)
+                        _unpoweredMarkerRenderers[i].color = c;
                 }
             }
         }
@@ -202,7 +454,6 @@ namespace Yunjian.World
             _cursorRenderer.enabled = visible;
             if (!visible) return;
 
-            _lastHoverCell = cell;
             int fw = 1, fh = 1;
             if (CurrentMode == BuildToolMode.PlaceBuilding)
             {
@@ -213,50 +464,53 @@ namespace Yunjian.World
                     fh = Mathf.Max(1, entry.footprintH);
                 }
             }
-
             _cursorRenderer.transform.position = IsometricGrid.FootprintCenterToWorld(cell.x, cell.y, fw, fh, MapState.GetElevation(cell.x, cell.y));
             _cursorRenderer.transform.localScale = new Vector3(fw * 0.78f, fh * 0.78f, 1f);
 
-            if (CurrentMode == BuildToolMode.PlaceBuilding)
-            {
-                bool ok = MapState.CanPlace(cell.x, cell.y, fw, fh);
-                _cursorRenderer.sprite = ok ? _cursorValidSprite : _cursorInvalidSprite;
-                _cursorRenderer.color = _cursorRenderer.sprite != null ? Color.white : (ok ? new Color(0.2f, 0.9f, 0.4f, 0.45f) : new Color(0.95f, 0.25f, 0.25f, 0.45f));
-            }
-            else if (CurrentMode == BuildToolMode.Bulldoze)
-            {
-                bool hasTarget = !string.IsNullOrEmpty(MapState.GetOccupantId(cell.x, cell.y));
-                _cursorRenderer.sprite = hasTarget ? _cursorInvalidSprite : _cursorHoverSprite;
-                _cursorRenderer.color = Color.white;
-            }
-            else
-            {
-                _cursorRenderer.sprite = _cursorHoverSprite;
-                _cursorRenderer.color = Color.white;
-            }
+            bool valid = true;
+            if (CurrentMode == BuildToolMode.PlaceBuilding) valid = MapState.CanPlace(cell.x, cell.y, fw, fh);
+            else if (CurrentMode == BuildToolMode.PlaceZone) valid = !MapState.IsWater(cell.x, cell.y);
+            else if (CurrentMode == BuildToolMode.Bulldoze) valid = IsUndergroundView ? MapState.HasUnderground(cell.x, cell.y) : !string.IsNullOrEmpty(MapState.GetOccupantId(cell.x, cell.y));
+
+            _cursorRenderer.sprite = CurrentMode == BuildToolMode.Inspect ? _cursorHoverSprite : (valid ? _cursorValidSprite : _cursorInvalidSprite);
+            _cursorRenderer.color = Color.white;
         }
 
         private void HandlePrimaryTileAction(Vector2Int cell)
         {
             if (!MapState.InBounds(cell.x, cell.y)) return;
 
-            if (CurrentMode == BuildToolMode.PlaceBuilding)
+            switch (CurrentMode)
             {
-                var entry = ArtCatalog.Instance.GetWorldEntry(SelectedAssetId);
-                int fw = entry != null ? Mathf.Max(1, entry.footprintW) : 1;
-                int fh = entry != null ? Mathf.Max(1, entry.footprintH) : 1;
-                if (!MapState.CanPlace(cell.x, cell.y, fw, fh)) return;
-                OnRequestPlace?.Invoke(SelectedAssetId, cell.x, cell.y, fw, fh);
-            }
-            else if (CurrentMode == BuildToolMode.Bulldoze)
-            {
-                if (!string.IsNullOrEmpty(MapState.GetOccupantId(cell.x, cell.y)))
-                    OnRequestBulldoze?.Invoke(cell.x, cell.y);
-            }
-            else
-            {
-                string occ = MapState.GetOccupantId(cell.x, cell.y);
-                OnTileInspected?.Invoke(cell, occ);
+                case BuildToolMode.PlaceBuilding:
+                    var entry = ArtCatalog.Instance.GetWorldEntry(SelectedAssetId);
+                    int fw = entry != null ? Mathf.Max(1, entry.footprintW) : 1;
+                    int fh = entry != null ? Mathf.Max(1, entry.footprintH) : 1;
+                    if (MapState.CanPlace(cell.x, cell.y, fw, fh))
+                        OnRequestPlace?.Invoke(SelectedAssetId, cell.x, cell.y, fw, fh);
+                    break;
+                case BuildToolMode.PlaceZone:
+                    if (!MapState.IsWater(cell.x, cell.y))
+                        OnRequestPlaceZone?.Invoke(SelectedAssetId, cell.x, cell.y);
+                    break;
+                case BuildToolMode.PlaceUndergroundPipe:
+                    OnRequestPlaceUnderground?.Invoke("pipe", cell.x, cell.y);
+                    break;
+                case BuildToolMode.EditTerrain:
+                    OnRequestEditTerrain?.Invoke(SelectedSubAction, cell.x, cell.y);
+                    break;
+                case BuildToolMode.TriggerDisaster:
+                    OnRequestTriggerDisaster?.Invoke(SelectedSubAction, cell.x, cell.y);
+                    break;
+                case BuildToolMode.DispatchEmergency:
+                    OnRequestDispatchEmergency?.Invoke(cell.x, cell.y);
+                    break;
+                case BuildToolMode.Bulldoze:
+                    OnRequestBulldoze?.Invoke(cell.x, cell.y, IsUndergroundView);
+                    break;
+                case BuildToolMode.Inspect:
+                    OnTileInspected?.Invoke(cell, MapState.GetOccupantId(cell.x, cell.y));
+                    break;
             }
         }
 
@@ -264,8 +518,7 @@ namespace Yunjian.World
         {
             if (EventSystem.current == null) return false;
             if (EventSystem.current.IsPointerOverGameObject()) return true;
-            if (Input.touchCount > 0 && EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId))
-                return true;
+            if (Input.touchCount > 0 && EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId)) return true;
             return false;
         }
 

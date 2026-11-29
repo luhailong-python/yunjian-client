@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 using Yunjian.Network;
 
 namespace Yunjian.World
 {
     /// <summary>
-    /// Client-side state model for a multiplayer city map.
-    /// Synchronized from server CitySnapshotDto and incremental WebSocket broadcasts.
+    /// Client-side state model for multiplayer city simulation V2:
+    /// terrain, zones, underground pipes, buildings, disasters, utilities coverage, and budget stats.
     /// </summary>
     public class CityMapState
     {
@@ -16,28 +17,39 @@ namespace Yunjian.World
         public int Height { get; private set; } = 24;
         public CityStatsDto Stats { get; private set; } = new CityStatsDto
         {
-            treasury = 20000,
+            treasury = 50000,
             population = 0,
-            powerProduced = 0,
-            powerDemand = 0,
-            waterProduced = 0,
-            waterDemand = 0,
             gameYear = 1950,
             gameMonth = 1,
             onlinePlayers = 1,
-            serverTick = 0
+            budget = new BudgetPolicyDto()
         };
 
         private string[,] _terrain;
         private int[,] _elevation;
-        private string[,] _occupancy; // cell -> BuildingInstanceDto.instanceId
+        private string[,] _occupancy;
+        private readonly Dictionary<Vector2Int, ZoneCellDto> _zones = new Dictionary<Vector2Int, ZoneCellDto>();
+        private readonly Dictionary<Vector2Int, UndergroundCellDto> _underground = new Dictionary<Vector2Int, UndergroundCellDto>();
         private readonly Dictionary<string, BuildingInstanceDto> _buildings = new Dictionary<string, BuildingInstanceDto>();
+        private readonly List<DisasterInstanceDto> _disasters = new List<DisasterInstanceDto>();
+        private readonly HashSet<Vector2Int> _unpoweredSet = new HashSet<Vector2Int>();
+        private readonly HashSet<Vector2Int> _wateredSet = new HashSet<Vector2Int>();
 
         public IReadOnlyCollection<BuildingInstanceDto> Buildings => _buildings.Values;
+        public IReadOnlyDictionary<Vector2Int, ZoneCellDto> Zones => _zones;
+        public IReadOnlyDictionary<Vector2Int, UndergroundCellDto> Underground => _underground;
+        public IReadOnlyList<DisasterInstanceDto> Disasters => _disasters;
+        public IReadOnlyCollection<Vector2Int> UnpoweredCoords => _unpoweredSet;
+        public IReadOnlyCollection<Vector2Int> WateredCoords => _wateredSet;
 
         public event Action OnMapRebuilt;
         public event Action<BuildingInstanceDto> OnBuildingAdded;
+        public event Action<BuildingInstanceDto> OnBuildingUpdated;
         public event Action<string> OnBuildingDeleted;
+        public event Action<ZoneCellDto, bool> OnZoneChanged;
+        public event Action OnUndergroundChanged;
+        public event Action<TileCellDto> OnTerrainChanged;
+        public event Action OnDisastersChanged;
         public event Action<CityStatsDto> OnStatsUpdated;
 
         public CityMapState()
@@ -52,7 +64,12 @@ namespace Yunjian.World
             _terrain = new string[Width, Height];
             _elevation = new int[Width, Height];
             _occupancy = new string[Width, Height];
+            _zones.Clear();
+            _underground.Clear();
             _buildings.Clear();
+            _disasters.Clear();
+            _unpoweredSet.Clear();
+            _wateredSet.Clear();
 
             for (int x = 0; x < Width; x++)
             {
@@ -65,10 +82,10 @@ namespace Yunjian.World
         }
 
         public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
-
         public string GetTerrain(int x, int y) => InBounds(x, y) ? _terrain[x, y] : "xter-00";
-
         public int GetElevation(int x, int y) => InBounds(x, y) ? _elevation[x, y] : 0;
+        public bool IsWatered(int x, int y) => _wateredSet.Contains(new Vector2Int(x, y));
+        public bool IsUnpowered(int x, int y) => _unpoweredSet.Contains(new Vector2Int(x, y));
 
         public bool IsWater(int x, int y)
         {
@@ -77,6 +94,8 @@ namespace Yunjian.World
         }
 
         public string GetOccupantId(int x, int y) => InBounds(x, y) ? _occupancy[x, y] : null;
+        public bool TryGetBuilding(string id, out BuildingInstanceDto b) => _buildings.TryGetValue(id, out b);
+        public bool HasUnderground(int x, int y) => _underground.ContainsKey(new Vector2Int(x, y));
 
         public bool CanPlace(int gx, int gy, int w, int h)
         {
@@ -87,9 +106,8 @@ namespace Yunjian.World
                 {
                     int x = gx + dx;
                     int y = gy + dy;
-                    if (!InBounds(x, y)) return false;
-                    if (IsWater(x, y)) return false;
-                    if (!string.IsNullOrEmpty(_occupancy[x, y])) return false;
+                    if (!InBounds(x, y) || IsWater(x, y) || !string.IsNullOrEmpty(_occupancy[x, y]))
+                        return false;
                 }
             }
             return true;
@@ -114,27 +132,63 @@ namespace Yunjian.World
                 }
             }
 
-            if (snap.buildings != null)
+            if (snap.zones != null)
             {
-                foreach (var b in snap.buildings)
+                foreach (var z in snap.zones)
                 {
-                    RegisterBuildingInternal(b);
+                    if (InBounds(z.x, z.y))
+                        _zones[new Vector2Int(z.x, z.y)] = z;
                 }
             }
 
+            if (snap.underground != null)
+            {
+                foreach (var u in snap.underground)
+                {
+                    if (InBounds(u.x, u.y))
+                        _underground[new Vector2Int(u.x, u.y)] = u;
+                }
+            }
+
+            if (snap.buildings != null)
+            {
+                foreach (var b in snap.buildings)
+                    RegisterBuildingInternal(b);
+            }
+
+            if (snap.disasters != null)
+                _disasters.AddRange(snap.disasters);
+
             if (snap.stats != null)
-                Stats = snap.stats;
+                ApplyStatsInternal(snap.stats);
 
             OnMapRebuilt?.Invoke();
             OnStatsUpdated?.Invoke(Stats);
+            OnDisastersChanged?.Invoke();
         }
 
         public void ApplyBuildingPlaced(BuildingInstanceDto b)
         {
             if (b == null || string.IsNullOrEmpty(b.instanceId)) return;
-            if (_buildings.ContainsKey(b.instanceId)) return;
+            if (_buildings.ContainsKey(b.instanceId))
+            {
+                _buildings[b.instanceId] = b;
+                OnBuildingUpdated?.Invoke(b);
+                return;
+            }
             RegisterBuildingInternal(b);
             OnBuildingAdded?.Invoke(b);
+        }
+
+        public void ApplyBuildingsUpdated(BuildingsUpdatedPayload payload)
+        {
+            if (payload == null || payload.updated == null) return;
+            foreach (var b in payload.updated)
+            {
+                if (b == null || string.IsNullOrEmpty(b.instanceId)) continue;
+                _buildings[b.instanceId] = b;
+                OnBuildingUpdated?.Invoke(b);
+            }
         }
 
         public void ApplyBuildingRemoved(string instanceId, int x, int y)
@@ -159,11 +213,77 @@ namespace Yunjian.World
             }
         }
 
+        public void ApplyZoneUpdated(ZoneUpdatedPayload payload)
+        {
+            if (payload == null || payload.zone == null) return;
+            var key = new Vector2Int(payload.zone.x, payload.zone.y);
+            if (payload.removed)
+                _zones.Remove(key);
+            else if (InBounds(key.x, key.y))
+                _zones[key] = payload.zone;
+            OnZoneChanged?.Invoke(payload.zone, payload.removed);
+        }
+
+        public void ApplyUndergroundUpdated(UndergroundUpdatedPayload payload)
+        {
+            if (payload == null) return;
+            if (payload.removed != null)
+            {
+                foreach (var c in payload.removed)
+                    _underground.Remove(new Vector2Int(c.x, c.y));
+            }
+            if (payload.updated != null)
+            {
+                foreach (var u in payload.updated)
+                {
+                    if (InBounds(u.x, u.y))
+                        _underground[new Vector2Int(u.x, u.y)] = u;
+                }
+            }
+            OnUndergroundChanged?.Invoke();
+        }
+
+        public void ApplyTerrainUpdated(TerrainUpdatedPayload payload)
+        {
+            if (payload == null || payload.tile == null) return;
+            var t = payload.tile;
+            if (!InBounds(t.x, t.y)) return;
+            _terrain[t.x, t.y] = string.IsNullOrEmpty(t.terrainId) ? "xter-00" : t.terrainId;
+            _elevation[t.x, t.y] = t.elevation;
+            OnTerrainChanged?.Invoke(t);
+        }
+
+        public void ApplyDisastersUpdated(DisastersUpdatedPayload payload)
+        {
+            _disasters.Clear();
+            if (payload != null && payload.disasters != null)
+                _disasters.AddRange(payload.disasters);
+            OnDisastersChanged?.Invoke();
+        }
+
         public void ApplyStats(CityStatsDto stats)
         {
             if (stats == null) return;
-            Stats = stats;
+            ApplyStatsInternal(stats);
             OnStatsUpdated?.Invoke(Stats);
+        }
+
+        private void ApplyStatsInternal(CityStatsDto stats)
+        {
+            Stats = stats;
+            if (Stats.budget == null) Stats.budget = new BudgetPolicyDto();
+            _unpoweredSet.Clear();
+            if (stats.unpoweredCoords != null)
+            {
+                foreach (var c in stats.unpoweredCoords)
+                    _unpoweredSet.Add(new Vector2Int(c.x, c.y));
+            }
+            _wateredSet.Clear();
+            if (stats.wateredCoords != null)
+            {
+                foreach (var c in stats.wateredCoords)
+                    _wateredSet.Add(new Vector2Int(c.x, c.y));
+            }
         }
 
         public void LoadOfflineDemoCity()
@@ -174,31 +294,47 @@ namespace Yunjian.World
                 name = "云岫仙城（本地预览）",
                 ownerId = "local",
                 ownerName = "本地城主",
-                width = 20,
-                height = 20,
+                width = 24,
+                height = 24,
                 stats = new CityStatsDto
                 {
                     treasury = 50000,
-                    population = 1280,
-                    powerProduced = 120,
-                    powerDemand = 45,
-                    waterProduced = 100,
-                    waterDemand = 38,
+                    population = 560,
+                    powerProduced = 60,
+                    powerDemand = 34,
+                    waterProduced = 60,
+                    waterDemand = 24,
                     gameYear = 1950,
                     gameMonth = 3,
                     onlinePlayers = 1,
-                    serverTick = 1
+                    rciR = 65,
+                    rciC = 48,
+                    rciI = 52,
+                    budget = new BudgetPolicyDto { taxResidential = 7, taxCommercial = 7, taxIndustrial = 7, fundingServices = 100, fundingTransport = 100 }
                 }
             };
 
-            // Scenic river along y = 16..18
-            for (int x = 0; x < 20; x++)
+            for (int x = 0; x < 24; x++)
             {
-                demo.terrainOverrides.Add(new TileCellDto { x = x, y = 17, terrainId = "xter-10", elevation = 0 });
-                demo.terrainOverrides.Add(new TileCellDto { x = x, y = 18, terrainId = "xter-10", elevation = 0 });
+                demo.terrainOverrides.Add(new TileCellDto { x = x, y = 20, terrainId = "xter-10", elevation = 0 });
+                demo.terrainOverrides.Add(new TileCellDto { x = x, y = 21, terrainId = "xter-10", elevation = 0 });
             }
+            demo.zones.Add(new ZoneCellDto { x = 8, y = 11, zoneId = "zone-residential-light" });
+            demo.zones.Add(new ZoneCellDto { x = 12, y = 11, zoneId = "zone-commercial-light" });
+            demo.zones.Add(new ZoneCellDto { x = 13, y = 11, zoneId = "zone-industrial-light" });
 
-            // Starter Taoist town layout using real art pack asset IDs
+            for (int y = 9; y <= 19; y++)
+                demo.underground.Add(new UndergroundCellDto { x = 14, y = y, assetId = "xund-11", watered = true });
+            for (int x = 7; x <= 14; x++)
+                demo.underground.Add(new UndergroundCellDto { x = x, y = 9, assetId = x == 14 ? "xund-17" : "xund-10", watered = true });
+
+            for (int x = 6; x <= 15; x++)
+                for (int y = 8; y <= 11; y++)
+                    demo.stats.wateredCoords.Add(new CoordDto { x = x, y = y });
+            demo.stats.wateredTileCount = demo.stats.wateredCoords.Count;
+            demo.stats.unpoweredCoords.Add(new CoordDto { x = 6, y = 11 });
+            demo.stats.unpoweredCount = 1;
+
             int seq = 1;
             void Add(string assetId, int x, int y, int w = 1, int h = 1)
             {
@@ -211,27 +347,26 @@ namespace Yunjian.World
                     w = w,
                     h = h,
                     ownerId = "local",
-                    ownerName = "本地城主"
+                    ownerName = "本地城主",
+                    powered = !(x == 6 && y == 11),
+                    watered = true
                 });
             }
 
-            // Main road avenue
-            for (int x = 4; x <= 14; x++) Add("xbld-1d", x, 9);
-            // City hall (3x3), Mayor house (2x2), Wind power, Water pump, Homes, Shops, Park & Trees
-            Add("xbld-d0", 8, 5, 3, 3);
-            Add("xbld-f3", 5, 6, 2, 2);
-            Add("xbld-70", 5, 10);
-            Add("xbld-71", 6, 10);
-            Add("xbld-72", 7, 10);
-            Add("xbld-7c", 9, 10);
-            Add("xbld-7d", 10, 10);
-            Add("xbld-84", 12, 10);
-            Add("xbld-c8", 13, 6);
-            Add("xbld-dc", 12, 15);
-            Add("xbld-0d", 8, 10);
-            Add("xbld-06", 3, 5);
-            Add("xbld-07", 3, 6);
-            Add("xbld-08", 4, 5);
+            for (int x = 5; x <= 16; x++) Add(x == 10 ? "xbld-2b" : "xbld-1d", x, 10);
+            for (int y = 9; y <= 13; y++) if (y != 10) Add("xbld-1e", 10, y);
+            Add("xbld-d0", 9, 6, 3, 3);
+            Add("xbld-f3", 6, 7, 2, 2);
+            Add("xbld-c8", 14, 7);
+            Add("xbld-0e", 13, 7);
+            Add("xbld-0e", 12, 7);
+            Add("xbld-0e", 8, 7);
+            Add("xbld-70", 6, 11);
+            Add("xbld-71", 7, 11);
+            Add("xbld-7c", 11, 11);
+            Add("xbld-dc", 14, 19);
+            Add("xbld-0d", 9, 11);
+            Add("xbld-06", 4, 6);
 
             ApplySnapshot(demo);
         }

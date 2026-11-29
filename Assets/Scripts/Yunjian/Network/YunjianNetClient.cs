@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -8,7 +7,7 @@ using UnityEngine.Networking;
 namespace Yunjian.Network
 {
     /// <summary>
-    /// Cross-platform HTTP + WebSocket client connecting to yunjian-server (go/city_node).
+    /// Cross-platform HTTP + WebSocket client connecting to yunjian-server (go/city_node V2).
     /// Uses UnityWebRequest + WebSocketTransport so PC, Android, iOS, WebGL, and WeChat MiniGame
     /// share the exact same client code without raw TCP sockets.
     /// </summary>
@@ -25,7 +24,13 @@ namespace Yunjian.Network
 
         public event Action<CitySnapshotDto> OnCitySnapshot;
         public event Action<BuildingInstanceDto> OnBuildingPlaced;
+        public event Action<BuildingsUpdatedPayload> OnBuildingsUpdated;
         public event Action<BuildingRemovedPayload> OnBuildingRemoved;
+        public event Action<ZoneUpdatedPayload> OnZoneUpdated;
+        public event Action<UndergroundUpdatedPayload> OnUndergroundUpdated;
+        public event Action<TerrainUpdatedPayload> OnTerrainUpdated;
+        public event Action<DisastersUpdatedPayload> OnDisastersUpdated;
+        public event Action<NewsEventDto> OnNewsEvent;
         public event Action<CityStatsDto> OnCityTick;
         public event Action<PresencePayload> OnPresenceChanged;
         public event Action<ChatPayload> OnChatReceived;
@@ -132,23 +137,42 @@ namespace Yunjian.Network
             OnStatusChanged?.Invoke("已断开联机");
         }
 
-        public bool SendPlaceBuilding(string assetId, int x, int y, int w, int h)
-        {
-            var payload = new PlaceBuildingPayload { assetId = assetId, x = x, y = y, w = w, h = h };
-            return SendEnvelope("place_building", payload);
-        }
+        public bool SendPlaceBuilding(string assetId, int x, int y, int w, int h) =>
+            SendEnvelope("place_building", new PlaceBuildingPayload { assetId = assetId, x = x, y = y, w = w, h = h });
 
-        public bool SendBulldoze(int x, int y)
-        {
-            var payload = new BulldozePayload { x = x, y = y };
-            return SendEnvelope("bulldoze", payload);
-        }
+        public bool SendPlaceZone(string zoneId, int x, int y) =>
+            SendEnvelope("place_zone", new PlaceZonePayload { zoneId = zoneId, x = x, y = y });
+
+        public bool SendPlaceUnderground(string kind, int x, int y) =>
+            SendEnvelope("place_underground", new PlaceUndergroundPayload { kind = kind, x = x, y = y });
+
+        public bool SendEditTerrain(string action, int x, int y) =>
+            SendEnvelope("edit_terrain", new EditTerrainPayload { action = action, x = x, y = y });
+
+        public bool SendBulldoze(int x, int y, bool underground = false) =>
+            SendEnvelope("bulldoze", new BulldozePayload { x = x, y = y, underground = underground });
+
+        public bool SendSetBudget(int taxR, int taxC, int taxI, int fundSvc, int fundTrn, string bondAction = "") =>
+            SendEnvelope("set_budget", new SetBudgetPayload
+            {
+                taxResidential = taxR,
+                taxCommercial = taxC,
+                taxIndustrial = taxI,
+                fundingServices = fundSvc,
+                fundingTransport = fundTrn,
+                bondAction = bondAction
+            });
+
+        public bool SendTriggerDisaster(string kind, int x, int y) =>
+            SendEnvelope("trigger_disaster", new TriggerDisasterPayload { kind = kind, x = x, y = y });
+
+        public bool SendDispatchEmergency(int x, int y) =>
+            SendEnvelope("dispatch_emergency", new DispatchEmergencyPayload { x = x, y = y });
 
         public bool SendChat(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
-            var payload = new ChatPayload { text = text.Trim() };
-            return SendEnvelope("chat_send", payload);
+            return SendEnvelope("chat_send", new ChatPayload { text = text.Trim() });
         }
 
         private bool SendEnvelope<T>(string type, T payload)
@@ -206,9 +230,33 @@ namespace Yunjian.Network
                     var b = JsonUtility.FromJson<BuildingInstanceDto>(env.payloadJson);
                     if (b != null) OnBuildingPlaced?.Invoke(b);
                     break;
+                case "buildings_updated":
+                    var bu = JsonUtility.FromJson<BuildingsUpdatedPayload>(env.payloadJson);
+                    if (bu != null) OnBuildingsUpdated?.Invoke(bu);
+                    break;
                 case "building_removed":
                     var rem = JsonUtility.FromJson<BuildingRemovedPayload>(env.payloadJson);
                     if (rem != null) OnBuildingRemoved?.Invoke(rem);
+                    break;
+                case "zone_updated":
+                    var zu = JsonUtility.FromJson<ZoneUpdatedPayload>(env.payloadJson);
+                    if (zu != null) OnZoneUpdated?.Invoke(zu);
+                    break;
+                case "underground_updated":
+                    var uu = JsonUtility.FromJson<UndergroundUpdatedPayload>(env.payloadJson);
+                    if (uu != null) OnUndergroundUpdated?.Invoke(uu);
+                    break;
+                case "terrain_updated":
+                    var tu = JsonUtility.FromJson<TerrainUpdatedPayload>(env.payloadJson);
+                    if (tu != null) OnTerrainUpdated?.Invoke(tu);
+                    break;
+                case "disasters_updated":
+                    var du = JsonUtility.FromJson<DisastersUpdatedPayload>(env.payloadJson);
+                    if (du != null) OnDisastersUpdated?.Invoke(du);
+                    break;
+                case "news_event":
+                    var ne = JsonUtility.FromJson<NewsEventDto>(env.payloadJson);
+                    if (ne != null) OnNewsEvent?.Invoke(ne);
                     break;
                 case "city_tick":
                     var st = JsonUtility.FromJson<CityStatsDto>(env.payloadJson);
