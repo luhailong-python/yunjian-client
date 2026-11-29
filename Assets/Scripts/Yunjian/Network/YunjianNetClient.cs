@@ -1,0 +1,290 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace Yunjian.Network
+{
+    /// <summary>
+    /// Cross-platform HTTP + WebSocket client connecting to yunjian-server (go/city_node).
+    /// Uses UnityWebRequest + WebSocketTransport so PC, Android, iOS, WebGL, and WeChat MiniGame
+    /// share the exact same client code without raw TCP sockets.
+    /// </summary>
+    public class YunjianNetClient : MonoBehaviour
+    {
+        [Header("Server Endpoint")]
+        public string serverBaseUrl = "http://127.0.0.1:18080";
+
+        public string AuthToken { get; private set; }
+        public string PlayerId { get; private set; }
+        public string PlayerNickname { get; private set; }
+        public string CurrentCityId { get; private set; }
+        public bool IsOnline => _transport != null && _transport.IsConnected;
+
+        public event Action<CitySnapshotDto> OnCitySnapshot;
+        public event Action<BuildingInstanceDto> OnBuildingPlaced;
+        public event Action<BuildingRemovedPayload> OnBuildingRemoved;
+        public event Action<CityStatsDto> OnCityTick;
+        public event Action<PresencePayload> OnPresenceChanged;
+        public event Action<ChatPayload> OnChatReceived;
+        public event Action<string> OnStatusChanged;
+        public event Action<string> OnServerError;
+
+        private WebSocketTransport _transport;
+        private string _wsEndpoint;
+        private long _seq;
+
+        private void Awake()
+        {
+            _transport = new WebSocketTransport();
+            _transport.OnOpen += HandleWsOpen;
+            _transport.OnMessage += HandleWsMessage;
+            _transport.OnError += HandleWsError;
+            _transport.OnClose += HandleWsClose;
+        }
+
+        private void Update()
+        {
+            _transport?.Pump();
+        }
+
+        private void OnDestroy()
+        {
+            _transport?.Dispose();
+        }
+
+        public static string DetectPlatformTag()
+        {
+#if UNITY_WEBGL
+            return "webgl_wx";
+#elif UNITY_ANDROID
+            return "android";
+#elif UNITY_IOS
+            return "ios";
+#else
+            return "pc";
+#endif
+        }
+
+        public void Login(string baseUrl, string account, string nickname, Action<LoginResponse> callback)
+        {
+            if (!string.IsNullOrWhiteSpace(baseUrl))
+                serverBaseUrl = baseUrl.TrimEnd('/');
+
+            var req = new LoginRequest
+            {
+                account = string.IsNullOrWhiteSpace(account) ? "mayor_" + UnityEngine.Random.Range(1000, 9999) : account.Trim(),
+                nickname = string.IsNullOrWhiteSpace(nickname) ? "云间城主" : nickname.Trim(),
+                platform = DetectPlatformTag()
+            };
+            StartCoroutine(PostJson<LoginRequest, LoginResponse>("/api/v1/auth/login", req, resp =>
+            {
+                if (resp != null && resp.ok)
+                {
+                    AuthToken = resp.token;
+                    PlayerId = resp.playerId;
+                    PlayerNickname = resp.nickname;
+                    _wsEndpoint = !string.IsNullOrEmpty(resp.wsUrl) ? resp.wsUrl : BuildDefaultWsUrl(serverBaseUrl);
+                    OnStatusChanged?.Invoke($"已登录：{PlayerNickname} ({resp.serverVersion})");
+                }
+                else
+                {
+                    OnStatusChanged?.Invoke("登录失败：" + (resp?.error ?? "无法连接服务器"));
+                }
+                callback?.Invoke(resp);
+            }));
+        }
+
+        public void ListCities(Action<ListCitiesResponse> callback)
+        {
+            StartCoroutine(GetJson<ListCitiesResponse>("/api/v1/cities", callback));
+        }
+
+        public void CreateCity(string cityName, int width, int height, Action<CreateCityResponse> callback)
+        {
+            var req = new CreateCityRequest
+            {
+                name = string.IsNullOrWhiteSpace(cityName) ? "云岫仙城" : cityName.Trim(),
+                width = width,
+                height = height
+            };
+            StartCoroutine(PostJson<CreateCityRequest, CreateCityResponse>("/api/v1/cities", req, callback));
+        }
+
+        public void ConnectToCity(string cityId)
+        {
+            CurrentCityId = cityId;
+            string url = string.IsNullOrEmpty(_wsEndpoint) ? BuildDefaultWsUrl(serverBaseUrl) : _wsEndpoint;
+            if (!url.Contains("token=") && !string.IsNullOrEmpty(AuthToken))
+            {
+                string sep = url.Contains("?") ? "&" : "?";
+                url = $"{url}{sep}token={UnityWebRequest.EscapeURL(AuthToken)}&cityId={UnityWebRequest.EscapeURL(cityId)}";
+            }
+            OnStatusChanged?.Invoke($"正在连接联机城池 {cityId}...");
+            _transport.Connect(url);
+        }
+
+        public void Disconnect()
+        {
+            _transport?.Close();
+            OnStatusChanged?.Invoke("已断开联机");
+        }
+
+        public bool SendPlaceBuilding(string assetId, int x, int y, int w, int h)
+        {
+            var payload = new PlaceBuildingPayload { assetId = assetId, x = x, y = y, w = w, h = h };
+            return SendEnvelope("place_building", payload);
+        }
+
+        public bool SendBulldoze(int x, int y)
+        {
+            var payload = new BulldozePayload { x = x, y = y };
+            return SendEnvelope("bulldoze", payload);
+        }
+
+        public bool SendChat(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            var payload = new ChatPayload { text = text.Trim() };
+            return SendEnvelope("chat_send", payload);
+        }
+
+        private bool SendEnvelope<T>(string type, T payload)
+        {
+            if (!IsOnline) return false;
+            var env = new WsEnvelope
+            {
+                type = type,
+                seq = ++_seq,
+                cityId = CurrentCityId,
+                payloadJson = JsonUtility.ToJson(payload)
+            };
+            return _transport.SendText(JsonUtility.ToJson(env));
+        }
+
+        private void HandleWsOpen()
+        {
+            OnStatusChanged?.Invoke($"联机已建立（城池 {CurrentCityId}）");
+            SendEnvelope("join_city", new JoinCityPayload { token = AuthToken, cityId = CurrentCityId });
+        }
+
+        private void HandleWsError(string err)
+        {
+            OnStatusChanged?.Invoke("联机异常：" + err);
+            OnServerError?.Invoke(err);
+        }
+
+        private void HandleWsClose(string reason)
+        {
+            OnStatusChanged?.Invoke("联机断开：" + reason);
+        }
+
+        private void HandleWsMessage(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return;
+            WsEnvelope env;
+            try
+            {
+                env = JsonUtility.FromJson<WsEnvelope>(raw);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[YunjianNetClient] Bad WS frame: {ex.Message}");
+                return;
+            }
+            if (env == null || string.IsNullOrEmpty(env.type)) return;
+
+            switch (env.type)
+            {
+                case "city_snapshot":
+                    var snap = JsonUtility.FromJson<CitySnapshotDto>(env.payloadJson);
+                    if (snap != null) OnCitySnapshot?.Invoke(snap);
+                    break;
+                case "building_placed":
+                    var b = JsonUtility.FromJson<BuildingInstanceDto>(env.payloadJson);
+                    if (b != null) OnBuildingPlaced?.Invoke(b);
+                    break;
+                case "building_removed":
+                    var rem = JsonUtility.FromJson<BuildingRemovedPayload>(env.payloadJson);
+                    if (rem != null) OnBuildingRemoved?.Invoke(rem);
+                    break;
+                case "city_tick":
+                    var st = JsonUtility.FromJson<CityStatsDto>(env.payloadJson);
+                    if (st != null) OnCityTick?.Invoke(st);
+                    break;
+                case "player_presence":
+                    var p = JsonUtility.FromJson<PresencePayload>(env.payloadJson);
+                    if (p != null) OnPresenceChanged?.Invoke(p);
+                    break;
+                case "chat_broadcast":
+                    var c = JsonUtility.FromJson<ChatPayload>(env.payloadJson);
+                    if (c != null) OnChatReceived?.Invoke(c);
+                    break;
+                case "error":
+                    var err = JsonUtility.FromJson<ErrorPayload>(env.payloadJson);
+                    if (err != null) OnServerError?.Invoke($"{err.code}: {err.message}");
+                    break;
+            }
+        }
+
+        private static string BuildDefaultWsUrl(string httpUrl)
+        {
+            if (httpUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return "wss://" + httpUrl.Substring(8).TrimEnd('/') + "/ws/city";
+            if (httpUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                return "ws://" + httpUrl.Substring(7).TrimEnd('/') + "/ws/city";
+            return "ws://" + httpUrl.TrimEnd('/') + "/ws/city";
+        }
+
+        private IEnumerator GetJson<TResp>(string path, Action<TResp> callback) where TResp : new()
+        {
+            using (var req = UnityWebRequest.Get(serverBaseUrl + path))
+            {
+                if (!string.IsNullOrEmpty(AuthToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + AuthToken);
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    TResp parsed = JsonUtility.FromJson<TResp>(req.downloadHandler.text);
+                    callback?.Invoke(parsed);
+                }
+                else
+                {
+                    Debug.LogWarning($"[YunjianNetClient] GET {path} failed: {req.error}");
+                    callback?.Invoke(default);
+                }
+            }
+        }
+
+        private IEnumerator PostJson<TReq, TResp>(string path, TReq body, Action<TResp> callback)
+        {
+            string json = JsonUtility.ToJson(body);
+            byte[] raw = Encoding.UTF8.GetBytes(json);
+            using (var req = new UnityWebRequest(serverBaseUrl + path, UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(raw);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(AuthToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + AuthToken);
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    TResp parsed = JsonUtility.FromJson<TResp>(req.downloadHandler.text);
+                    callback?.Invoke(parsed);
+                }
+                else
+                {
+                    Debug.LogWarning($"[YunjianNetClient] POST {path} failed: {req.error} ({req.downloadHandler?.text})");
+                    callback?.Invoke(default);
+                }
+            }
+        }
+    }
+}
