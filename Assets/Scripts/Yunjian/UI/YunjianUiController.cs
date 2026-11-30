@@ -46,17 +46,21 @@ namespace Yunjian.UI
             new PaletteTool("分区", "密工业区", "industry",  BuildToolMode.PlaceZone, "zone-industrial-dense"),
             new PaletteTool("分区", "拆除分区", "bulldoze",  BuildToolMode.Bulldoze,  ""),
 
-            // 建筑（直建全量代表建筑）
-            new PaletteTool("建筑", "宅邸1x1",  "housing",   BuildToolMode.PlaceBuilding, "xbld-70"),
-            new PaletteTool("建筑", "雅居1x1",  "housing",   BuildToolMode.PlaceBuilding, "xbld-71"),
-            new PaletteTool("建筑", "商肆1x1",  "commerce",  BuildToolMode.PlaceBuilding, "xbld-7c"),
-            new PaletteTool("建筑", "客栈1x1",  "commerce",  BuildToolMode.PlaceBuilding, "xbld-7d"),
-            new PaletteTool("建筑", "工坊1x1",  "industry",  BuildToolMode.PlaceBuilding, "xbld-84"),
-            new PaletteTool("建筑", "府衙3x3",  "police",    BuildToolMode.PlaceBuilding, "xbld-d0"),
-            new PaletteTool("建筑", "医馆3x3",  "health",    BuildToolMode.PlaceBuilding, "xbld-d1"),
-            new PaletteTool("建筑", "城主府2x2", "reward",   BuildToolMode.PlaceBuilding, "xbld-f3"),
-            new PaletteTool("建筑", "游园1x1",  "park",      BuildToolMode.PlaceBuilding, "xbld-0d"),
-            new PaletteTool("建筑", "青松1x1",  "trees",     BuildToolMode.PlaceBuilding, "xbld-06"),
+            // 建筑（直建代表建筑与公共市政设施）
+            new PaletteTool("建筑", "宅邸1x1",   "housing",   BuildToolMode.PlaceBuilding, "xbld-70"),
+            new PaletteTool("建筑", "雅居1x1",   "housing",   BuildToolMode.PlaceBuilding, "xbld-71"),
+            new PaletteTool("建筑", "商肆1x1",   "commerce",  BuildToolMode.PlaceBuilding, "xbld-7c"),
+            new PaletteTool("建筑", "客栈1x1",   "commerce",  BuildToolMode.PlaceBuilding, "xbld-7d"),
+            new PaletteTool("建筑", "工坊1x1",   "industry",  BuildToolMode.PlaceBuilding, "xbld-84"),
+            new PaletteTool("建筑", "府衙3x3",   "police",    BuildToolMode.PlaceBuilding, "xbld-d0"),
+            new PaletteTool("建筑", "消防署3x3", "fire",      BuildToolMode.PlaceBuilding, "xbld-d3"),
+            new PaletteTool("建筑", "医馆3x3",   "health",    BuildToolMode.PlaceBuilding, "xbld-d1"),
+            new PaletteTool("建筑", "学堂3x3",   "education", BuildToolMode.PlaceBuilding, "xbld-d6"),
+            new PaletteTool("建筑", "藏书阁2x2", "education", BuildToolMode.PlaceBuilding, "xbld-f5"),
+            new PaletteTool("建筑", "仙舟渡3x3", "port",      BuildToolMode.PlaceBuilding, "xbld-f8"),
+            new PaletteTool("建筑", "城主府2x2", "reward",    BuildToolMode.PlaceBuilding, "xbld-f3"),
+            new PaletteTool("建筑", "游园1x1",   "park",      BuildToolMode.PlaceBuilding, "xbld-0d"),
+            new PaletteTool("建筑", "青松1x1",   "trees",     BuildToolMode.PlaceBuilding, "xbld-06"),
 
             // 路网与水电（道路与输电线支持 4 向自动拼接与 BFS 连通）
             new PaletteTool("路电水", "青石路",    "road",      BuildToolMode.PlaceBuilding, "xbld-1d"),
@@ -85,12 +89,16 @@ namespace Yunjian.UI
         };
 
         private YunjianNetClient _net;
+        private DefenseNetClient _defenseNet;
         private CityMapState _mapState;
         private CityWorldRenderer _renderer;
+        private DefenseBattleRenderer _battleRenderer;
         private IsometricCameraController _cam;
 
         private GameObject _loginRoot;
         private GameObject _hudRoot;
+        private GameObject _cityChromeRoot;
+        private GameObject _chatPanelGo;
 
         private InputField _serverUrlInput;
         private InputField _accountInput;
@@ -112,6 +120,10 @@ namespace Yunjian.UI
         private MinimapPanel _minimap;
         private BudgetPanel _budgetPanel;
         private NewsPopupPanel _newsPopup;
+        private OnlineRosterPanel _rosterPanel;
+        private WorldMapPanel _worldMapPanel;
+        private TradeMarketPanel _tradePanel;
+        private DefenseBattlePanel _defensePanel;
 
         private readonly List<string> _chatLines = new List<string>();
         private readonly List<Image> _catTabImages = new List<Image>();
@@ -119,11 +131,13 @@ namespace Yunjian.UI
         private readonly List<PaletteTool> _visibleTools = new List<PaletteTool>();
         private int _currentCatIndex;
 
-        public void Initialize(YunjianNetClient net, CityMapState mapState, CityWorldRenderer renderer, IsometricCameraController cam)
+        public void Initialize(YunjianNetClient net, DefenseNetClient defenseNet, CityMapState mapState, CityWorldRenderer renderer, DefenseBattleRenderer battleRenderer, IsometricCameraController cam)
         {
             _net = net;
+            _defenseNet = defenseNet;
             _mapState = mapState;
             _renderer = renderer;
+            _battleRenderer = battleRenderer;
             _cam = cam;
 
             BuildCanvas();
@@ -134,7 +148,8 @@ namespace Yunjian.UI
             _net.OnServerError += msg => AppendChat($"[系统提示] {msg}");
             _net.OnPresenceChanged += p => AppendChat($"[城池动态] {p.playerName} {(p.action == "joined" ? "进入" : "离开")}了城池（在线 {p.onlinePlayers} 人）");
             _net.OnChatReceived += c => AppendChat($"{c.senderName}：{c.text}");
-            _net.OnNewsEvent += ev => { _newsPopup.Show(ev); AppendChat($"[云间早报] {ev.headline}"); };
+            _net.OnNewsEvent += ev => { _mapState.RecordNews(ev); _newsPopup.Show(ev); AppendChat($"[云间早报] {ev.headline}"); };
+            _renderer.OnBattleTileClicked += cell => _defensePanel?.HandleBattleTileClick(cell);
             _renderer.OnUndergroundViewChanged += ug =>
             {
                 if (_undergroundBtnText != null) _undergroundBtnText.text = ug ? "返回地表(U)" : "地下管网(U)";
@@ -280,8 +295,12 @@ namespace Yunjian.UI
             _hudRoot.transform.SetParent(parent, false);
             TaoistUiFactory.Stretch(_hudRoot.GetComponent<RectTransform>(), 0, 0, 0, 0);
 
+            _cityChromeRoot = new GameObject("CityChrome", typeof(RectTransform));
+            _cityChromeRoot.transform.SetParent(_hudRoot.transform, false);
+            TaoistUiFactory.Stretch(_cityChromeRoot.GetComponent<RectTransform>(), 0, 0, 0, 0);
+
             // Top status bar
-            var topBar = TaoistUiFactory.CreatePanel(_hudRoot.transform, "TopBar", "paper_tile", TaoistUiFactory.PaperFallback);
+            var topBar = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "TopBar", "paper_tile", TaoistUiFactory.PaperFallback);
             var tbRt = topBar.rectTransform;
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);
@@ -332,7 +351,8 @@ namespace Yunjian.UI
             AnchorTopBtn(menuBtn.GetComponent<RectTransform>(), 0.90f, 0.99f);
 
             // Left-bottom multiplayer chat drawer
-            var chatPanel = TaoistUiFactory.CreatePanel(_hudRoot.transform, "ChatPanel", "panel_content", new Color(0.95f, 0.92f, 0.85f, 0.90f));
+            var chatPanel = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "ChatPanel", "panel_content", new Color(0.95f, 0.92f, 0.85f, 0.90f));
+            _chatPanelGo = chatPanel.gameObject;
             var cpRt = chatPanel.rectTransform;
             cpRt.anchorMin = new Vector2(0f, 0f);
             cpRt.anchorMax = new Vector2(0f, 0f);
@@ -340,7 +360,7 @@ namespace Yunjian.UI
             cpRt.anchoredPosition = new Vector2(14, 166);
             cpRt.sizeDelta = new Vector2(440, 240);
 
-            _chatLogText = TaoistUiFactory.CreateText(chatPanel.transform, "ChatLog", "【城池公屏】欢迎来到云间城记 V2！", 17, TaoistUiFactory.InkDark, TextAnchor.LowerLeft);
+            _chatLogText = TaoistUiFactory.CreateText(chatPanel.transform, "ChatLog", "【城池公屏】欢迎来到云间城记！点击右侧大地图/守城演武体验全套多人玩法。", 17, TaoistUiFactory.InkDark, TextAnchor.LowerLeft);
             TaoistUiFactory.Stretch(_chatLogText.rectTransform, 32, 68, -32, -24);
 
             _chatInput = TaoistUiFactory.CreateInputField(chatPanel.transform, "ChatInput", "输入联机消息...", "", 17);
@@ -367,12 +387,33 @@ namespace Yunjian.UI
             sbRt.anchoredPosition = new Vector2(0, 20);
             sbRt.sizeDelta = new Vector2(-26, 40);
 
+            // Right-top Multiplayer Icon Dock（接入 Codex 交付的联机专属图标）
+            var mpDock = new GameObject("MultiplayerDock", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            mpDock.transform.SetParent(_cityChromeRoot.transform, false);
+            var mdRt = mpDock.GetComponent<RectTransform>();
+            mdRt.anchorMin = new Vector2(1f, 1f);
+            mdRt.anchorMax = new Vector2(1f, 1f);
+            mdRt.pivot = new Vector2(1f, 1f);
+            mdRt.anchoredPosition = new Vector2(-14, -98);
+            mdRt.sizeDelta = new Vector2(580, 90);
+            var mdHlg = mpDock.GetComponent<HorizontalLayoutGroup>();
+            mdHlg.spacing = 8;
+            mdHlg.childForceExpandWidth = true;
+            mdHlg.childForceExpandHeight = true;
+
+            AddDockButton(mpDock.transform, "mp_world_map", "大地图", () => _worldMapPanel?.SetVisible(true));
+            AddDockButton(mpDock.transform, "mp_defense_battle", "守城演武", () => _defensePanel?.SetLobbyVisible(true));
+            AddDockButton(mpDock.transform, "mp_trade_market", "跨城商贸", () => _tradePanel?.SetVisible(true));
+            AddDockButton(mpDock.transform, "mp_friends", "权限头像", () => _rosterPanel?.SetVisible(true));
+            AddDockButton(mpDock.transform, "news", "云间早报", ShowLatestNews);
+            AddDockButton(mpDock.transform, "mp_chat", "公屏开关", () => { if (_chatPanelGo != null) _chatPanelGo.SetActive(!_chatPanelGo.activeSelf); });
+
             // Right-bottom interactive heatmap minimap
-            _minimap = _hudRoot.AddComponent<MinimapPanel>();
-            _minimap.Initialize(_hudRoot.transform, _mapState, _cam);
+            _minimap = _cityChromeRoot.AddComponent<MinimapPanel>();
+            _minimap.Initialize(_cityChromeRoot.transform, _mapState, _cam);
 
             // Bottom categorized construction toolbar
-            var bottomBar = TaoistUiFactory.CreatePanel(_hudRoot.transform, "BuildToolbar", "paper_tile", TaoistUiFactory.PaperFallback);
+            var bottomBar = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "BuildToolbar", "paper_tile", TaoistUiFactory.PaperFallback);
             var bbRt = bottomBar.rectTransform;
             bbRt.anchorMin = new Vector2(0f, 0f);
             bbRt.anchorMax = new Vector2(1f, 0f);
@@ -420,7 +461,7 @@ namespace Yunjian.UI
             hlg.childForceExpandHeight = true;
             _toolRowContainer = row.transform;
 
-            // Illustrated Newspaper Popup & Budget Modal
+            // Illustrated Newspaper Popup, Budget Modal, Roster/Permissions, Trade, WorldMap & Defense Battle
             _newsPopup = _hudRoot.AddComponent<NewsPopupPanel>();
             _newsPopup.Initialize(_hudRoot.transform);
 
@@ -444,6 +485,67 @@ namespace Yunjian.UI
                     RefreshHudStats(_mapState.Stats);
                 }
             };
+
+            _rosterPanel = _hudRoot.AddComponent<OnlineRosterPanel>();
+            _rosterPanel.Initialize(_hudRoot.transform, _net, _mapState);
+
+            _tradePanel = _hudRoot.AddComponent<TradeMarketPanel>();
+            _tradePanel.Initialize(_hudRoot.transform, _net, _mapState);
+
+            _worldMapPanel = _hudRoot.AddComponent<WorldMapPanel>();
+            _worldMapPanel.Initialize(_hudRoot.transform, _net, _mapState);
+            _worldMapPanel.OnVisitCity += cid =>
+            {
+                if (_net.IsOnline) EnterOnlineCity(cid);
+                else AppendChat($"[区域大地图] 本地预览模式已查看城池 {cid}（启动城建服即可真实跨城访问）");
+            };
+            _worldMapPanel.OnLaunchBattleForCity += (city, mode) => _defensePanel?.LaunchBattleForCity(city, mode);
+
+            _defensePanel = _hudRoot.AddComponent<DefenseBattlePanel>();
+            _defensePanel.Initialize(_hudRoot.transform, _net, _defenseNet, _mapState, _battleRenderer);
+            _defensePanel.OnBattleModeChanged += inBattle =>
+            {
+                if (_cityChromeRoot != null) _cityChromeRoot.SetActive(!inBattle);
+                if (_renderer != null) _renderer.IsBattleModeActive = inBattle;
+                if (inBattle && _renderer != null && _renderer.IsUndergroundView) _renderer.SetUndergroundView(false);
+            };
+        }
+
+        private void AddDockButton(Transform parent, string iconId, string label, UnityEngine.Events.UnityAction onClick)
+        {
+            var card = TaoistUiFactory.CreatePanel(parent, "Dock_" + iconId, "list_card_normal", TaoistUiFactory.PaperFallback);
+            var btn = card.gameObject.AddComponent<Button>();
+            btn.targetGraphic = card;
+            btn.onClick.AddListener(onClick);
+
+            var icon = TaoistUiFactory.CreatePanel(card.transform, "Icon", iconId, Color.clear);
+            icon.preserveAspect = true;
+            var iRt = icon.rectTransform;
+            iRt.anchorMin = new Vector2(0.5f, 1f);
+            iRt.anchorMax = new Vector2(0.5f, 1f);
+            iRt.pivot = new Vector2(0.5f, 1f);
+            iRt.anchoredPosition = new Vector2(0, -4);
+            iRt.sizeDelta = new Vector2(54, 54);
+
+            var lbl = TaoistUiFactory.CreateText(card.transform, "Label", label, 14, TaoistUiFactory.InkDark, TextAnchor.LowerCenter);
+            TaoistUiFactory.Stretch(lbl.rectTransform, 2, 4, -2, -56);
+        }
+
+        private void ShowLatestNews()
+        {
+            if (_mapState.NewsArchive != null && _mapState.NewsArchive.Count > 0)
+            {
+                _newsPopup.Show(_mapState.NewsArchive[_mapState.NewsArchive.Count - 1]);
+            }
+            else
+            {
+                _newsPopup.Show(new NewsEventDto
+                {
+                    headline = "云间早报 · 九州城池繁荣播报",
+                    body = "城池电网、供水与护城大阵均已就绪！点击「大地图」可驰援邻城，点击「守城演武」可邀请好友协同抵御天劫妖潮或展开城主攻防演武。",
+                    illustrationId = "illustration-worldnews"
+                });
+            }
         }
 
         private void SelectCategory(int catIndex)

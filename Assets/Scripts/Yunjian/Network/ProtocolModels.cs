@@ -9,6 +9,7 @@ namespace Yunjian.Network
         public string account;
         public string nickname;
         public string platform;
+        public string avatarId;
     }
 
     [Serializable]
@@ -19,7 +20,9 @@ namespace Yunjian.Network
         public string token;
         public string playerId;
         public string nickname;
+        public string avatarId;
         public string wsUrl;
+        public string defenseUrl;
         public string serverVersion;
     }
 
@@ -36,6 +39,12 @@ namespace Yunjian.Network
         public long treasury;
         public int onlinePlayers;
         public int buildingCount;
+        public float mapX;
+        public float mapY;
+        public int prosperityTier;
+        public int honor;
+        public bool hasDisaster;
+        public bool openBuild;
     }
 
     [Serializable]
@@ -168,6 +177,26 @@ namespace Yunjian.Network
     }
 
     [Serializable]
+    public class CityMemberDto
+    {
+        public string playerId;
+        public string nickname;
+        public string role; // owner | builder | visitor
+        public string avatarId;
+    }
+
+    [Serializable]
+    public class OnlinePlayerDto
+    {
+        public string playerId;
+        public string nickname;
+        public string role;
+        public string avatarId;
+        public int cursorX;
+        public int cursorY;
+    }
+
+    [Serializable]
     public class CitySnapshotDto
     {
         public string cityId;
@@ -183,6 +212,12 @@ namespace Yunjian.Network
         public List<BuildingInstanceDto> buildings = new List<BuildingInstanceDto>();
         public List<DisasterInstanceDto> disasters = new List<DisasterInstanceDto>();
         public List<NewsEventDto> recentNews = new List<NewsEventDto>();
+        public bool openBuild;
+        public List<CityMemberDto> members = new List<CityMemberDto>();
+        public List<OnlinePlayerDto> onlineRoster = new List<OnlinePlayerDto>();
+        public int honor;
+        public float mapX;
+        public float mapY;
     }
 
     [Serializable]
@@ -315,6 +350,7 @@ namespace Yunjian.Network
     {
         public string senderId;
         public string senderName;
+        public string avatarId;
         public string text;
         public long sentAtUnix;
     }
@@ -324,7 +360,299 @@ namespace Yunjian.Network
     {
         public int onlinePlayers;
         public string playerName;
+        public string avatarId;
         public string action;
+    }
+
+    [Serializable]
+    public class SetMemberRolePayload
+    {
+        public string targetPlayerId;
+        public string role;
+    }
+
+    [Serializable]
+    public class SetOpenBuildPayload
+    {
+        public bool openBuild;
+    }
+
+    [Serializable]
+    public class UpdateAvatarPayload
+    {
+        public string avatarId;
+    }
+
+    [Serializable]
+    public class CursorMovePayload
+    {
+        public string playerId;
+        public string nickname;
+        public string avatarId;
+        public int x;
+        public int y;
+    }
+
+    [Serializable]
+    public class RosterUpdatedPayload
+    {
+        public bool openBuild;
+        public List<CityMemberDto> members = new List<CityMemberDto>();
+        public List<OnlinePlayerDto> onlineRoster = new List<OnlinePlayerDto>();
+    }
+
+    [Serializable]
+    public class TradeOrderDto
+    {
+        public string orderId;
+        public string sellerCityId;
+        public string sellerCityName;
+        public string sellerPlayerId;
+        public string sellerName;
+        public string resourceType;
+        public int amount;
+        public long priceSilver;
+        public string status;
+        public long createdAtUnix;
+    }
+
+    [Serializable]
+    public class CreateTradeOrderRequest
+    {
+        public string sellerCityId;
+        public string resourceType;
+        public int amount;
+        public long priceSilver;
+    }
+
+    [Serializable]
+    public class AcceptTradeOrderRequest
+    {
+        public string orderId;
+        public string buyerCityId;
+    }
+
+    [Serializable]
+    public class CancelTradeOrderRequest
+    {
+        public string orderId;
+    }
+
+    [Serializable]
+    public class TradeOrderResponse
+    {
+        public bool ok;
+        public string error;
+        public TradeOrderDto order;
+    }
+
+    [Serializable]
+    public class RegionWorldResponse
+    {
+        public bool ok;
+        public string error;
+        public List<CitySummary> cities = new List<CitySummary>();
+        public List<CitySummary> rankings = new List<CitySummary>();
+        public List<TradeOrderDto> orders = new List<TradeOrderDto>();
+    }
+
+    [Serializable]
+    public class NeighborAidRequest
+    {
+        public string fromCityId;
+        public string targetCityId;
+        public long silverGift;
+    }
+
+    [Serializable]
+    public class NeighborAidResponse
+    {
+        public bool ok;
+        public string error;
+        public int extinguishedCount;
+        public int honorGranted;
+        public string message;
+    }
+
+    // ============ 独立实时多人守城/演武战服 (go/defense_node) 协议模型 ============
+
+    [Serializable]
+    public class FloatCoordDto
+    {
+        public float x;
+        public float y;
+    }
+
+    [Serializable]
+    public class CreateDefenseRoomRequest
+    {
+        public string mode; // coop_wave | pvp_duel
+        public string cityId;
+        public string cityName;
+        public int gridWidth;
+        public int gridHeight;
+        public int powerBonus;
+        public int waterBonus;
+        public List<FloatCoordDto> roadPath = new List<FloatCoordDto>();
+    }
+
+    [Serializable]
+    public class DefenseRoomSummaryDto
+    {
+        public string roomId;
+        public string mode;
+        public string cityId;
+        public string cityName;
+        public string hostPlayerId;
+        public string hostName;
+        public string status;
+        public int currentWave;
+        public int maxWaves;
+        public int cityHp;
+        public int maxCityHp;
+        public int defenderCount;
+        public int attackerCount;
+    }
+
+    [Serializable]
+    public class CreateDefenseRoomResponse
+    {
+        public bool ok;
+        public string error;
+        public DefenseRoomSummaryDto room;
+        public string wsUrl;
+    }
+
+    [Serializable]
+    public class ListDefenseRoomsResponse
+    {
+        public bool ok;
+        public string error;
+        public List<DefenseRoomSummaryDto> rooms = new List<DefenseRoomSummaryDto>();
+    }
+
+    [Serializable]
+    public class DefensePlayerDto
+    {
+        public string playerId;
+        public string nickname;
+        public string avatarId;
+        public string team; // defender | attacker
+        public int spirit;
+        public int score;
+        public bool isCommander;
+    }
+
+    [Serializable]
+    public class DefenseTowerDto
+    {
+        public string towerId;
+        public string kind; // thunder | water | fire
+        public int x;
+        public int y;
+        public int level;
+        public string ownerId;
+        public string ownerName;
+    }
+
+    [Serializable]
+    public class DefenseEnemyDto
+    {
+        public string enemyId;
+        public string kind; // imp | golem | boss
+        public float x;
+        public float y;
+        public int hp;
+        public int maxHp;
+        public bool slowed;
+        public int pathIndex;
+    }
+
+    [Serializable]
+    public class AttackEffectDto
+    {
+        public string kind;
+        public float fromX;
+        public float fromY;
+        public float toX;
+        public float toY;
+    }
+
+    [Serializable]
+    public class BattleStateSnapshotDto
+    {
+        public string roomId;
+        public string mode;
+        public string cityId;
+        public string cityName;
+        public string status;
+        public int currentWave;
+        public int maxWaves;
+        public int remainingSeconds;
+        public int cityHp;
+        public int maxCityHp;
+        public int shieldSeconds;
+        public int reinforceSeconds;
+        public int totalKills;
+        public List<FloatCoordDto> roadPath = new List<FloatCoordDto>();
+        public List<DefensePlayerDto> players = new List<DefensePlayerDto>();
+        public List<DefenseTowerDto> towers = new List<DefenseTowerDto>();
+        public List<DefenseEnemyDto> enemies = new List<DefenseEnemyDto>();
+        public List<AttackEffectDto> effects = new List<AttackEffectDto>();
+    }
+
+    [Serializable]
+    public class DefenseWsEnvelope
+    {
+        public string type;
+        public long seq;
+        public string roomId;
+        public string payloadJson;
+    }
+
+    [Serializable]
+    public class PlaceTowerPayload
+    {
+        public string kind;
+        public int x;
+        public int y;
+    }
+
+    [Serializable]
+    public class CastSkillPayload
+    {
+        public string skill;
+        public int x;
+        public int y;
+    }
+
+    [Serializable]
+    public class DispatchAssaultPayload
+    {
+        public string kind;
+        public int count;
+    }
+
+    [Serializable]
+    public class SwitchTeamPayload
+    {
+        public string team;
+    }
+
+    [Serializable]
+    public class MatchResultEventDto
+    {
+        public string matchId;
+        public string roomId;
+        public string mode;
+        public string cityId;
+        public bool defenderVictory;
+        public string winnerTeam;
+        public int wavesCleared;
+        public int totalKills;
+        public long rewardSilver;
+        public int rewardHonor;
+        public string summaryText;
     }
 
     [Serializable]

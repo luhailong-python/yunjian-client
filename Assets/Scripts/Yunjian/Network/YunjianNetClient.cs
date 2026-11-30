@@ -15,10 +15,12 @@ namespace Yunjian.Network
     {
         [Header("Server Endpoint")]
         public string serverBaseUrl = "http://127.0.0.1:18080";
+        public string defenseBaseUrl = "http://127.0.0.1:18081";
 
         public string AuthToken { get; private set; }
         public string PlayerId { get; private set; }
         public string PlayerNickname { get; private set; }
+        public string PlayerAvatarId { get; private set; } = "avatar_01";
         public string CurrentCityId { get; private set; }
         public bool IsOnline => _transport != null && _transport.IsConnected;
 
@@ -33,6 +35,8 @@ namespace Yunjian.Network
         public event Action<NewsEventDto> OnNewsEvent;
         public event Action<CityStatsDto> OnCityTick;
         public event Action<PresencePayload> OnPresenceChanged;
+        public event Action<RosterUpdatedPayload> OnRosterUpdated;
+        public event Action<CursorMovePayload> OnCursorMoved;
         public event Action<ChatPayload> OnChatReceived;
         public event Action<string> OnStatusChanged;
         public event Action<string> OnServerError;
@@ -73,7 +77,7 @@ namespace Yunjian.Network
 #endif
         }
 
-        public void Login(string baseUrl, string account, string nickname, Action<LoginResponse> callback)
+        public void Login(string baseUrl, string account, string nickname, Action<LoginResponse> callback, string avatarId = "")
         {
             if (!string.IsNullOrWhiteSpace(baseUrl))
                 serverBaseUrl = baseUrl.TrimEnd('/');
@@ -82,7 +86,8 @@ namespace Yunjian.Network
             {
                 account = string.IsNullOrWhiteSpace(account) ? "mayor_" + UnityEngine.Random.Range(1000, 9999) : account.Trim(),
                 nickname = string.IsNullOrWhiteSpace(nickname) ? "云间城主" : nickname.Trim(),
-                platform = DetectPlatformTag()
+                platform = DetectPlatformTag(),
+                avatarId = string.IsNullOrEmpty(avatarId) ? PlayerAvatarId : avatarId
             };
             StartCoroutine(PostJson<LoginRequest, LoginResponse>("/api/v1/auth/login", req, resp =>
             {
@@ -91,6 +96,8 @@ namespace Yunjian.Network
                     AuthToken = resp.token;
                     PlayerId = resp.playerId;
                     PlayerNickname = resp.nickname;
+                    if (!string.IsNullOrEmpty(resp.avatarId)) PlayerAvatarId = resp.avatarId;
+                    if (!string.IsNullOrEmpty(resp.defenseUrl)) defenseBaseUrl = resp.defenseUrl.TrimEnd('/');
                     _wsEndpoint = !string.IsNullOrEmpty(resp.wsUrl) ? resp.wsUrl : BuildDefaultWsUrl(serverBaseUrl);
                     OnStatusChanged?.Invoke($"已登录：{PlayerNickname} ({resp.serverVersion})");
                 }
@@ -100,6 +107,35 @@ namespace Yunjian.Network
                 }
                 callback?.Invoke(resp);
             }));
+        }
+
+        public void FetchRegionWorld(Action<RegionWorldResponse> callback)
+        {
+            StartCoroutine(GetJson<RegionWorldResponse>("/api/v1/world/region", callback));
+        }
+
+        public void CreateTradeOrder(string sellerCityId, string resourceType, int amount, long priceSilver, Action<TradeOrderResponse> callback)
+        {
+            StartCoroutine(PostJson<CreateTradeOrderRequest, TradeOrderResponse>("/api/v1/world/orders",
+                new CreateTradeOrderRequest { sellerCityId = sellerCityId, resourceType = resourceType, amount = amount, priceSilver = priceSilver }, callback));
+        }
+
+        public void AcceptTradeOrder(string orderId, string buyerCityId, Action<TradeOrderResponse> callback)
+        {
+            StartCoroutine(PostJson<AcceptTradeOrderRequest, TradeOrderResponse>("/api/v1/world/orders/accept",
+                new AcceptTradeOrderRequest { orderId = orderId, buyerCityId = buyerCityId }, callback));
+        }
+
+        public void CancelTradeOrder(string orderId, Action<TradeOrderResponse> callback)
+        {
+            StartCoroutine(PostJson<CancelTradeOrderRequest, TradeOrderResponse>("/api/v1/world/orders/cancel",
+                new CancelTradeOrderRequest { orderId = orderId }, callback));
+        }
+
+        public void SendNeighborAid(string fromCityId, string targetCityId, long silverGift, Action<NeighborAidResponse> callback)
+        {
+            StartCoroutine(PostJson<NeighborAidRequest, NeighborAidResponse>("/api/v1/world/aid",
+                new NeighborAidRequest { fromCityId = fromCityId, targetCityId = targetCityId, silverGift = silverGift }, callback));
         }
 
         public void ListCities(Action<ListCitiesResponse> callback)
@@ -174,6 +210,21 @@ namespace Yunjian.Network
             if (string.IsNullOrWhiteSpace(text)) return false;
             return SendEnvelope("chat_send", new ChatPayload { text = text.Trim() });
         }
+
+        public bool SendSetMemberRole(string targetPlayerId, string role) =>
+            SendEnvelope("set_member_role", new SetMemberRolePayload { targetPlayerId = targetPlayerId, role = role });
+
+        public bool SendSetOpenBuild(bool openBuild) =>
+            SendEnvelope("set_open_build", new SetOpenBuildPayload { openBuild = openBuild });
+
+        public bool SendUpdateAvatar(string avatarId)
+        {
+            PlayerAvatarId = avatarId;
+            return SendEnvelope("update_avatar", new UpdateAvatarPayload { avatarId = avatarId });
+        }
+
+        public bool SendCursorMove(int x, int y) =>
+            SendEnvelope("cursor_move", new CursorMovePayload { x = x, y = y });
 
         private bool SendEnvelope<T>(string type, T payload)
         {
@@ -265,6 +316,14 @@ namespace Yunjian.Network
                 case "player_presence":
                     var p = JsonUtility.FromJson<PresencePayload>(env.payloadJson);
                     if (p != null) OnPresenceChanged?.Invoke(p);
+                    break;
+                case "roster_updated":
+                    var ros = JsonUtility.FromJson<RosterUpdatedPayload>(env.payloadJson);
+                    if (ros != null) OnRosterUpdated?.Invoke(ros);
+                    break;
+                case "cursor_moved":
+                    var cur = JsonUtility.FromJson<CursorMovePayload>(env.payloadJson);
+                    if (cur != null) OnCursorMoved?.Invoke(cur);
                     break;
                 case "chat_broadcast":
                     var c = JsonUtility.FromJson<ChatPayload>(env.payloadJson);

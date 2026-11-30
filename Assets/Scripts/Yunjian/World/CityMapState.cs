@@ -13,6 +13,10 @@ namespace Yunjian.World
     {
         public string CityId { get; private set; } = "local-demo";
         public string CityName { get; private set; } = "云岫仙城";
+        public string OwnerId { get; private set; } = "local";
+        public string OwnerName { get; private set; } = "本地城主";
+        public bool OpenBuild { get; private set; } = true;
+        public int Honor { get; private set; }
         public int Width { get; private set; } = 24;
         public int Height { get; private set; } = 24;
         public CityStatsDto Stats { get; private set; } = new CityStatsDto
@@ -32,6 +36,9 @@ namespace Yunjian.World
         private readonly Dictionary<Vector2Int, UndergroundCellDto> _underground = new Dictionary<Vector2Int, UndergroundCellDto>();
         private readonly Dictionary<string, BuildingInstanceDto> _buildings = new Dictionary<string, BuildingInstanceDto>();
         private readonly List<DisasterInstanceDto> _disasters = new List<DisasterInstanceDto>();
+        private readonly List<NewsEventDto> _newsArchive = new List<NewsEventDto>();
+        private readonly List<CityMemberDto> _members = new List<CityMemberDto>();
+        private readonly List<OnlinePlayerDto> _onlineRoster = new List<OnlinePlayerDto>();
         private readonly HashSet<Vector2Int> _unpoweredSet = new HashSet<Vector2Int>();
         private readonly HashSet<Vector2Int> _wateredSet = new HashSet<Vector2Int>();
 
@@ -39,6 +46,9 @@ namespace Yunjian.World
         public IReadOnlyDictionary<Vector2Int, ZoneCellDto> Zones => _zones;
         public IReadOnlyDictionary<Vector2Int, UndergroundCellDto> Underground => _underground;
         public IReadOnlyList<DisasterInstanceDto> Disasters => _disasters;
+        public IReadOnlyList<NewsEventDto> NewsArchive => _newsArchive;
+        public IReadOnlyList<CityMemberDto> Members => _members;
+        public IReadOnlyList<OnlinePlayerDto> OnlineRoster => _onlineRoster;
         public IReadOnlyCollection<Vector2Int> UnpoweredCoords => _unpoweredSet;
         public IReadOnlyCollection<Vector2Int> WateredCoords => _wateredSet;
 
@@ -51,6 +61,7 @@ namespace Yunjian.World
         public event Action<TileCellDto> OnTerrainChanged;
         public event Action OnDisastersChanged;
         public event Action<CityStatsDto> OnStatsUpdated;
+        public event Action OnRosterChanged;
 
         public CityMapState()
         {
@@ -118,7 +129,17 @@ namespace Yunjian.World
             if (snap == null) return;
             CityId = snap.cityId;
             CityName = string.IsNullOrEmpty(snap.name) ? "云岫仙城" : snap.name;
+            OwnerId = string.IsNullOrEmpty(snap.ownerId) ? "system" : snap.ownerId;
+            OwnerName = string.IsNullOrEmpty(snap.ownerName) ? "云间仙府" : snap.ownerName;
+            OpenBuild = snap.openBuild;
+            Honor = snap.honor;
             InitEmptyGrid(snap.width > 0 ? snap.width : 24, snap.height > 0 ? snap.height : 24);
+            _newsArchive.Clear();
+            if (snap.recentNews != null) _newsArchive.AddRange(snap.recentNews);
+            _members.Clear();
+            if (snap.members != null) _members.AddRange(snap.members);
+            _onlineRoster.Clear();
+            if (snap.onlineRoster != null) _onlineRoster.AddRange(snap.onlineRoster);
 
             if (snap.terrainOverrides != null)
             {
@@ -165,6 +186,62 @@ namespace Yunjian.World
             OnMapRebuilt?.Invoke();
             OnStatsUpdated?.Invoke(Stats);
             OnDisastersChanged?.Invoke();
+            OnRosterChanged?.Invoke();
+        }
+
+        public void ApplyRosterUpdated(RosterUpdatedPayload payload)
+        {
+            if (payload == null) return;
+            OpenBuild = payload.openBuild;
+            _members.Clear();
+            if (payload.members != null) _members.AddRange(payload.members);
+            _onlineRoster.Clear();
+            if (payload.onlineRoster != null) _onlineRoster.AddRange(payload.onlineRoster);
+            OnRosterChanged?.Invoke();
+        }
+
+        public void RecordNews(NewsEventDto ev)
+        {
+            if (ev == null) return;
+            _newsArchive.Add(ev);
+            while (_newsArchive.Count > 20) _newsArchive.RemoveAt(0);
+        }
+
+        /// <summary>
+        /// 从当前城池真实道路网提取可供守城战服使用的攻防行进路线，使建城布局直接作用于战局。
+        /// </summary>
+        public List<FloatCoordDto> BuildDefenseRoadPath()
+        {
+            var roads = new List<Vector2Int>();
+            foreach (var b in _buildings.Values)
+            {
+                if (!string.IsNullOrEmpty(b.assetId) &&
+                    (b.assetId.StartsWith("xbld-1d") || b.assetId.StartsWith("xbld-1e") || b.assetId.StartsWith("xbld-1f") ||
+                     b.assetId.StartsWith("xbld-2")))
+                {
+                    roads.Add(new Vector2Int(b.x, b.y));
+                }
+            }
+            if (roads.Count >= 4)
+            {
+                roads.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+                var path = new List<FloatCoordDto>();
+                int step = Mathf.Max(1, roads.Count / 5);
+                for (int i = 0; i < roads.Count; i += step)
+                    path.Add(new FloatCoordDto { x = roads[i].x, y = roads[i].y });
+                var last = roads[roads.Count - 1];
+                if (path[path.Count - 1].x != last.x || path[path.Count - 1].y != last.y)
+                    path.Add(new FloatCoordDto { x = last.x, y = last.y });
+                return path;
+            }
+            return new List<FloatCoordDto>
+            {
+                new FloatCoordDto { x = 2, y = 10 },
+                new FloatCoordDto { x = 6, y = 10 },
+                new FloatCoordDto { x = 10, y = 10 },
+                new FloatCoordDto { x = 14, y = 10 },
+                new FloatCoordDto { x = 10, y = 7 }
+            };
         }
 
         public void ApplyBuildingPlaced(BuildingInstanceDto b)

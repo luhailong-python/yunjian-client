@@ -34,6 +34,7 @@ namespace Yunjian.World
         public string SelectedAssetId { get; set; } = "xbld-70";
         public string SelectedSubAction { get; set; } = "";
         public bool IsUndergroundView { get; private set; }
+        public bool IsBattleModeActive { get; set; }
 
         public event Action<string, int, int, int, int> OnRequestPlace;
         public event Action<string, int, int> OnRequestPlaceZone;
@@ -44,22 +45,30 @@ namespace Yunjian.World
         public event Action<int, int, bool> OnRequestBulldoze;
         public event Action<Vector2Int, string> OnTileInspected;
         public event Action<bool> OnUndergroundViewChanged;
+        public event Action<Vector2Int> OnLocalCursorChanged;
+        public event Action<Vector2Int> OnBattleTileClicked;
 
         private Transform _terrainRoot;
         private Transform _zoneRoot;
         private Transform _servedWaterRoot;
         private Transform _undergroundRoot;
         private Transform _buildingsRoot;
+        private Transform _vehiclesRoot;
         private Transform _markersRoot;
         private Transform _disastersRoot;
+        private Transform _remoteCursorsRoot;
         private Transform _cursorRoot;
         private SpriteRenderer _cursorRenderer;
+        private SpriteRenderer _rangeRingRenderer;
 
         private Sprite _cursorValidSprite;
         private Sprite _cursorInvalidSprite;
         private Sprite _cursorHoverSprite;
+        private Sprite _rangeRingSprite;
         private Sprite _unpoweredSprite;
         private Sprite _servedWaterSprite;
+        private Sprite _carSprite;
+        private Sprite _dispatchSprite;
         private readonly List<Sprite> _waterFrames = new List<Sprite>();
         private readonly List<Sprite> _fireFrames = new List<Sprite>();
         private readonly List<Sprite> _tornadoFrames = new List<Sprite>();
@@ -71,9 +80,14 @@ namespace Yunjian.World
         private readonly Dictionary<string, GameObject> _buildingObjects = new Dictionary<string, GameObject>();
         private readonly List<SpriteRenderer> _unpoweredMarkerRenderers = new List<SpriteRenderer>();
         private readonly List<(string kind, SpriteRenderer sr)> _disasterRenderers = new List<(string, SpriteRenderer)>();
+        private readonly Dictionary<string, SpriteRenderer> _remoteCursors = new Dictionary<string, SpriteRenderer>();
+        private readonly List<SpriteRenderer> _roadVehicles = new List<SpriteRenderer>();
+        private readonly List<Vector2Int> _roadCoords = new List<Vector2Int>();
 
         private float _animTimer;
         private int _animFrame;
+        private float _cursorSendTimer;
+        private Vector2Int _lastSentCursor = new Vector2Int(-1, -1);
         private Vector3 _pointerDownPos;
         private bool _pointerDownOnWorld;
 
@@ -95,14 +109,22 @@ namespace Yunjian.World
             _servedWaterRoot = CreateLayer("ServedWaterLayer");
             _undergroundRoot = CreateLayer("UndergroundLayer");
             _buildingsRoot = CreateLayer("BuildingsLayer");
+            _vehiclesRoot = CreateLayer("VehiclesLayer");
             _markersRoot = CreateLayer("UnpoweredMarkersLayer");
             _disastersRoot = CreateLayer("DisastersLayer");
+            _remoteCursorsRoot = CreateLayer("RemoteCursorsLayer");
             _cursorRoot = CreateLayer("CursorLayer");
 
             var cursorGo = new GameObject("TileCursor");
             cursorGo.transform.SetParent(_cursorRoot, false);
             _cursorRenderer = cursorGo.AddComponent<SpriteRenderer>();
             _cursorRenderer.sortingOrder = 25000;
+
+            var ringGo = new GameObject("RangeRing");
+            ringGo.transform.SetParent(_cursorRoot, false);
+            _rangeRingRenderer = ringGo.AddComponent<SpriteRenderer>();
+            _rangeRingRenderer.sortingOrder = 24990;
+            _rangeRingRenderer.enabled = false;
 
             LoadSharedSprites();
             SetUndergroundView(false);
@@ -112,9 +134,12 @@ namespace Yunjian.World
         {
             _cursorValidSprite = ArtCatalog.Instance.LoadUiSprite("footprint_valid");
             _cursorInvalidSprite = ArtCatalog.Instance.LoadUiSprite("footprint_invalid");
-            _cursorHoverSprite = ArtCatalog.Instance.LoadUiSprite("tile_hover");
+            _cursorHoverSprite = ArtCatalog.Instance.LoadUiSprite("footprint_hover");
+            _rangeRingSprite = ArtCatalog.Instance.LoadUiSprite("range_ring");
             _unpoweredSprite = ArtCatalog.Instance.LoadWorldSprite("unpowered-386");
             _servedWaterSprite = ArtCatalog.Instance.LoadWorldSprite("served-ground467");
+            _carSprite = ArtCatalog.Instance.LoadWorldSprite("vehicle-cars-00");
+            _dispatchSprite = ArtCatalog.Instance.LoadWorldSprite("vehicle-dispatch-00");
 
             _waterFrames.Clear();
             for (int i = 0; i < 6; i++)
@@ -446,16 +471,85 @@ namespace Yunjian.World
                         _unpoweredMarkerRenderers[i].color = c;
                 }
             }
+
+            UpdateRoadVehicles();
+        }
+
+        public void UpdateRemoteCursor(CursorMovePayload cur)
+        {
+            if (cur == null || string.IsNullOrEmpty(cur.playerId) || _remoteCursorsRoot == null || MapState == null) return;
+            if (!MapState.InBounds(cur.x, cur.y)) return;
+            if (!_remoteCursors.TryGetValue(cur.playerId, out var sr) || sr == null)
+            {
+                var go = new GameObject("RemoteCursor_" + cur.playerId);
+                go.transform.SetParent(_remoteCursorsRoot, false);
+                sr = go.AddComponent<SpriteRenderer>();
+                sr.sortingOrder = 24800;
+                sr.transform.localScale = new Vector3(0.28f, 0.28f, 1f);
+                _remoteCursors[cur.playerId] = sr;
+            }
+            var sp = ArtCatalog.Instance.LoadUiSprite(string.IsNullOrEmpty(cur.avatarId) ? "avatar_01" : cur.avatarId) ?? _cursorHoverSprite;
+            if (sp != null) sr.sprite = sp;
+            sr.transform.position = IsometricGrid.GridToWorld(cur.x, cur.y, MapState.GetElevation(cur.x, cur.y)) + new Vector3(0f, 0.65f, 0f);
+            sr.color = new Color(1f, 1f, 1f, 0.9f);
+        }
+
+        private void UpdateRoadVehicles()
+        {
+            if (_vehiclesRoot == null || MapState == null || IsUndergroundView || (_carSprite == null && _dispatchSprite == null)) return;
+            _roadCoords.Clear();
+            foreach (var b in MapState.Buildings)
+            {
+                if (!string.IsNullOrEmpty(b.assetId) && (b.assetId.StartsWith("xbld-1d") || b.assetId.StartsWith("xbld-1e") || b.assetId.StartsWith("xbld-1f") || b.assetId.StartsWith("xbld-2")))
+                    _roadCoords.Add(new Vector2Int(b.x, b.y));
+            }
+            int targetCount = _roadCoords.Count >= 3 ? Mathf.Min(4, _roadCoords.Count / 3) : 0;
+            while (_roadVehicles.Count < targetCount)
+            {
+                var go = new GameObject("RoadVehicle_" + _roadVehicles.Count);
+                go.transform.SetParent(_vehiclesRoot, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sortingOrder = 16500;
+                sr.transform.localScale = new Vector3(0.55f, 0.55f, 1f);
+                _roadVehicles.Add(sr);
+            }
+            for (int i = 0; i < _roadVehicles.Count; i++)
+            {
+                var sr = _roadVehicles[i];
+                if (sr == null) continue;
+                bool active = i < targetCount && _roadCoords.Count >= 2;
+                sr.enabled = active;
+                if (!active) continue;
+
+                bool hasDisaster = MapState.Disasters.Count > 0;
+                sr.sprite = (hasDisaster && i == 0 && _dispatchSprite != null) ? _dispatchSprite : (_carSprite ?? _dispatchSprite);
+                float t = (Time.time * (hasDisaster && i == 0 ? 0.85f : 0.45f) + i * 0.37f) % _roadCoords.Count;
+                int idx0 = Mathf.FloorToInt(t) % _roadCoords.Count;
+                int idx1 = (idx0 + 1) % _roadCoords.Count;
+                float frac = t - Mathf.Floor(t);
+                Vector3 p0 = IsometricGrid.GridToWorld(_roadCoords[idx0].x, _roadCoords[idx0].y, MapState.GetElevation(_roadCoords[idx0].x, _roadCoords[idx0].y));
+                Vector3 p1 = IsometricGrid.GridToWorld(_roadCoords[idx1].x, _roadCoords[idx1].y, MapState.GetElevation(_roadCoords[idx1].x, _roadCoords[idx1].y));
+                sr.transform.position = Vector3.Lerp(p0, p1, frac) + new Vector3(0f, 0.14f, 0f);
+            }
         }
 
         private void UpdateCursor(Vector2Int cell, bool visible)
         {
             if (_cursorRenderer == null) return;
             _cursorRenderer.enabled = visible;
+            if (_rangeRingRenderer != null) _rangeRingRenderer.enabled = false;
             if (!visible) return;
 
+            _cursorSendTimer += Time.deltaTime;
+            if (_cursorSendTimer >= 0.28f && cell != _lastSentCursor)
+            {
+                _cursorSendTimer = 0f;
+                _lastSentCursor = cell;
+                OnLocalCursorChanged?.Invoke(cell);
+            }
+
             int fw = 1, fh = 1;
-            if (CurrentMode == BuildToolMode.PlaceBuilding)
+            if (!IsBattleModeActive && CurrentMode == BuildToolMode.PlaceBuilding)
             {
                 var entry = ArtCatalog.Instance.GetWorldEntry(SelectedAssetId);
                 if (entry != null)
@@ -464,21 +558,41 @@ namespace Yunjian.World
                     fh = Mathf.Max(1, entry.footprintH);
                 }
             }
-            _cursorRenderer.transform.position = IsometricGrid.FootprintCenterToWorld(cell.x, cell.y, fw, fh, MapState.GetElevation(cell.x, cell.y));
+            Vector3 pos = IsometricGrid.FootprintCenterToWorld(cell.x, cell.y, fw, fh, MapState.GetElevation(cell.x, cell.y));
+            _cursorRenderer.transform.position = pos;
             _cursorRenderer.transform.localScale = new Vector3(fw * 0.78f, fh * 0.78f, 1f);
 
-            bool valid = true;
-            if (CurrentMode == BuildToolMode.PlaceBuilding) valid = MapState.CanPlace(cell.x, cell.y, fw, fh);
-            else if (CurrentMode == BuildToolMode.PlaceZone) valid = !MapState.IsWater(cell.x, cell.y);
-            else if (CurrentMode == BuildToolMode.Bulldoze) valid = IsUndergroundView ? MapState.HasUnderground(cell.x, cell.y) : !string.IsNullOrEmpty(MapState.GetOccupantId(cell.x, cell.y));
+            bool showRange = IsBattleModeActive ||
+                (CurrentMode == BuildToolMode.PlaceBuilding && (SelectedAssetId == "xbld-c8" || SelectedAssetId == "xbld-c9" || SelectedAssetId == "xbld-dc" || SelectedAssetId == "xbld-eb" || SelectedAssetId == "xbld-d0" || SelectedAssetId == "xbld-d1"));
+            if (showRange && _rangeRingRenderer != null && _rangeRingSprite != null)
+            {
+                _rangeRingRenderer.enabled = true;
+                _rangeRingRenderer.sprite = _rangeRingSprite;
+                _rangeRingRenderer.transform.position = pos;
+                _rangeRingRenderer.transform.localScale = new Vector3(IsBattleModeActive ? 2.6f : 3.2f, IsBattleModeActive ? 1.5f : 1.8f, 1f);
+                _rangeRingRenderer.color = new Color(0.55f, 0.95f, 0.85f, 0.42f);
+            }
 
-            _cursorRenderer.sprite = CurrentMode == BuildToolMode.Inspect ? _cursorHoverSprite : (valid ? _cursorValidSprite : _cursorInvalidSprite);
+            bool valid = true;
+            if (!IsBattleModeActive)
+            {
+                if (CurrentMode == BuildToolMode.PlaceBuilding) valid = MapState.CanPlace(cell.x, cell.y, fw, fh);
+                else if (CurrentMode == BuildToolMode.PlaceZone) valid = !MapState.IsWater(cell.x, cell.y);
+                else if (CurrentMode == BuildToolMode.Bulldoze) valid = IsUndergroundView ? MapState.HasUnderground(cell.x, cell.y) : !string.IsNullOrEmpty(MapState.GetOccupantId(cell.x, cell.y));
+            }
+
+            _cursorRenderer.sprite = (!IsBattleModeActive && CurrentMode == BuildToolMode.Inspect) ? _cursorHoverSprite : (valid ? _cursorValidSprite : _cursorInvalidSprite);
             _cursorRenderer.color = Color.white;
         }
 
         private void HandlePrimaryTileAction(Vector2Int cell)
         {
             if (!MapState.InBounds(cell.x, cell.y)) return;
+            if (IsBattleModeActive)
+            {
+                OnBattleTileClicked?.Invoke(cell);
+                return;
+            }
 
             switch (CurrentMode)
             {

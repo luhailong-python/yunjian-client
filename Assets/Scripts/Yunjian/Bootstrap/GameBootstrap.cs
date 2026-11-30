@@ -16,10 +16,13 @@ namespace Yunjian.Bootstrap
     public class GameBootstrap : MonoBehaviour
     {
         public string defaultServerUrl = "http://127.0.0.1:18080";
+        public string defaultDefenseUrl = "http://127.0.0.1:18081";
 
         private YunjianNetClient _net;
+        private DefenseNetClient _defenseNet;
         private CityMapState _mapState;
         private CityWorldRenderer _worldRenderer;
+        private DefenseBattleRenderer _battleRenderer;
         private IsometricCameraController _cameraCtrl;
         private YunjianUiController _ui;
         private int _offlineSeq = 1;
@@ -43,6 +46,12 @@ namespace Yunjian.Bootstrap
             netGo.transform.SetParent(transform, false);
             _net = netGo.AddComponent<YunjianNetClient>();
             _net.serverBaseUrl = defaultServerUrl;
+            _net.defenseBaseUrl = defaultDefenseUrl;
+
+            var defNetGo = new GameObject("DefenseNetClient");
+            defNetGo.transform.SetParent(transform, false);
+            _defenseNet = defNetGo.AddComponent<DefenseNetClient>();
+            _defenseNet.defenseBaseUrl = defaultDefenseUrl;
 
             _mapState = new CityMapState();
             var worldGo = new GameObject("CityWorld");
@@ -50,7 +59,12 @@ namespace Yunjian.Bootstrap
             _worldRenderer = worldGo.AddComponent<CityWorldRenderer>();
             _worldRenderer.Initialize(_mapState);
 
-            // Wire authoritative server V2 broadcasts -> CityMapState
+            var battleWorldGo = new GameObject("DefenseBattleWorld");
+            battleWorldGo.transform.SetParent(transform, false);
+            _battleRenderer = battleWorldGo.AddComponent<DefenseBattleRenderer>();
+            _battleRenderer.Initialize(_mapState);
+
+            // Wire authoritative server V2/V3 broadcasts -> CityMapState & Renderer
             _net.OnCitySnapshot += snap =>
             {
                 _mapState.ApplySnapshot(snap);
@@ -64,6 +78,16 @@ namespace Yunjian.Bootstrap
             _net.OnTerrainUpdated += t => _mapState.ApplyTerrainUpdated(t);
             _net.OnDisastersUpdated += d => _mapState.ApplyDisastersUpdated(d);
             _net.OnCityTick += st => _mapState.ApplyStats(st);
+            _net.OnRosterUpdated += ros => _mapState.ApplyRosterUpdated(ros);
+            _net.OnCursorMoved += cur =>
+            {
+                if (cur != null && cur.playerId != _net.PlayerId)
+                    _worldRenderer.UpdateRemoteCursor(cur);
+            };
+            _worldRenderer.OnLocalCursorChanged += cell =>
+            {
+                if (_net.IsOnline) _net.SendCursorMove(cell.x, cell.y);
+            };
 
             // Wire player build / zone / underground / terrain / disaster actions -> server (with offline fallback)
             _worldRenderer.OnRequestPlace += (assetId, x, y, w, h) =>
@@ -142,7 +166,7 @@ namespace Yunjian.Bootstrap
             var uiGo = new GameObject("YunjianUI");
             uiGo.transform.SetParent(transform, false);
             _ui = uiGo.AddComponent<YunjianUiController>();
-            _ui.Initialize(_net, _mapState, _worldRenderer, _cameraCtrl);
+            _ui.Initialize(_net, _defenseNet, _mapState, _worldRenderer, _battleRenderer, _cameraCtrl);
 
             _mapState.LoadOfflineDemoCity();
             _cameraCtrl.FocusOnGrid(_mapState.Width, _mapState.Height);
