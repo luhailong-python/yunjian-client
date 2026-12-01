@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Yunjian.Core;
@@ -5,8 +7,8 @@ using Yunjian.Core;
 namespace Yunjian.UI
 {
     /// <summary>
-    /// Helper factory constructing Taoist Q-version paper UI controls using the real
-    /// 9-sliced sprites and Noto Sans/Serif SC fonts imported from the art pack.
+    /// 道家 Q 版 UI 控件工厂（支持「新春迎财」与「经典道家」双主题实时无刷新切换，
+    /// 全量接入 13 张春节主题 UI 精灵及主/次按钮按下态 SpriteSwap）。
     /// </summary>
     public static class TaoistUiFactory
     {
@@ -15,22 +17,81 @@ namespace Yunjian.UI
         public static readonly Color GoldHighlight = new Color(0.76f, 0.58f, 0.22f, 1f);
         public static readonly Color PaperFallback = new Color(0.95f, 0.92f, 0.85f, 0.96f);
 
+        public static bool SpringFestivalTheme { get; private set; } = true;
+        public static event Action OnThemeChanged;
+
+        private sealed class ThemeImageBinding
+        {
+            public Image Image;
+            public Button Button;
+            public string ClassicSpriteId;
+            public string SpringSpriteId;
+            public string ClassicPressedId;
+            public string SpringPressedId;
+            public Color FallbackColor;
+        }
+
+        private static readonly List<ThemeImageBinding> Bindings = new List<ThemeImageBinding>();
+
+        public static void SetSpringFestivalTheme(bool enabled)
+        {
+            if (SpringFestivalTheme == enabled) return;
+            SpringFestivalTheme = enabled;
+            for (int i = Bindings.Count - 1; i >= 0; i--)
+            {
+                var b = Bindings[i];
+                if (b.Image == null)
+                {
+                    Bindings.RemoveAt(i);
+                    continue;
+                }
+                ApplyBinding(b);
+            }
+            OnThemeChanged?.Invoke();
+        }
+
+        public static string ResolveThemeSpriteId(string classicId)
+        {
+            if (!SpringFestivalTheme || string.IsNullOrEmpty(classicId)) return classicId;
+            switch (classicId)
+            {
+                case "city-day": return "spring_login_bg";
+                case "world_map_bg": return "spring_world_map_bg";
+                case "panel_main": return "spring_panel_main";
+                case "button_primary": return "spring_btn_primary_normal";
+                case "button_secondary": return "spring_btn_secondary_normal";
+                case "avatar_frame_visitor":
+                case "avatar_frame_owner":
+                case "avatar_frame_commander":
+                    return "spring_avatar_frame";
+                case "defense_result_victory": return "spring_defense_victory_banner";
+                default: return classicId;
+            }
+        }
+
         public static Image CreatePanel(Transform parent, string name, string uiSpriteId, Color fallbackColor)
+        {
+            string springMapped = MapDefaultSpringId(uiSpriteId);
+            return CreateThemedPanel(parent, name, uiSpriteId, springMapped, fallbackColor);
+        }
+
+        public static Image CreateThemedPanel(Transform parent, string name, string classicSpriteId, string springSpriteId, Color fallbackColor)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            var sp = ArtCatalog.Instance.LoadUiSprite(uiSpriteId);
-            if (sp != null)
+
+            var binding = new ThemeImageBinding
             {
-                img.sprite = sp;
-                img.type = HasBorder(uiSpriteId) ? Image.Type.Sliced : Image.Type.Simple;
-                img.color = Color.white;
-            }
-            else
-            {
-                img.color = fallbackColor;
-            }
+                Image = img,
+                ClassicSpriteId = classicSpriteId,
+                SpringSpriteId = string.IsNullOrEmpty(springSpriteId) ? classicSpriteId : springSpriteId,
+                FallbackColor = fallbackColor
+            };
+            ApplyBinding(binding);
+            if (binding.ClassicSpriteId != binding.SpringSpriteId)
+                Bindings.Add(binding);
+
             return img;
         }
 
@@ -51,10 +112,30 @@ namespace Yunjian.UI
 
         public static Button CreateButton(Transform parent, string name, string label, string spriteId, int fontSize, UnityEngine.Events.UnityAction onClick)
         {
-            var img = CreatePanel(parent, name, spriteId, JadeAccent);
-            var btn = img.gameObject.AddComponent<Button>();
+            string springId = MapDefaultSpringId(spriteId);
+            string springPressed = MapSpringPressedId(spriteId);
+            string classicPressed = spriteId == "button_primary" ? "button_primary_pressed" : "";
+
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
             if (onClick != null) btn.onClick.AddListener(onClick);
+
+            var binding = new ThemeImageBinding
+            {
+                Image = img,
+                Button = btn,
+                ClassicSpriteId = spriteId,
+                SpringSpriteId = springId,
+                ClassicPressedId = classicPressed,
+                SpringPressedId = springPressed,
+                FallbackColor = JadeAccent
+            };
+            ApplyBinding(binding);
+            if (binding.ClassicSpriteId != binding.SpringSpriteId || !string.IsNullOrEmpty(binding.SpringPressedId))
+                Bindings.Add(binding);
 
             var txt = CreateText(img.transform, "Label", label, fontSize, Color.white, TextAnchor.MiddleCenter);
             var rt = txt.rectTransform;
@@ -89,6 +170,72 @@ namespace Yunjian.UI
             rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(left, bottom);
             rt.offsetMax = new Vector2(right, top);
+        }
+
+        private static string MapDefaultSpringId(string classicId)
+        {
+            switch (classicId)
+            {
+                case "city-day": return "spring_login_bg";
+                case "world_map_bg": return "spring_world_map_bg";
+                case "panel_main": return "spring_panel_main";
+                case "button_primary": return "spring_btn_primary_normal";
+                case "button_secondary": return "spring_btn_secondary_normal";
+                case "avatar_frame_visitor":
+                case "avatar_frame_owner":
+                case "avatar_frame_commander":
+                    return "spring_avatar_frame";
+                case "defense_result_victory": return "spring_defense_victory_banner";
+                default: return classicId;
+            }
+        }
+
+        private static string MapSpringPressedId(string classicId)
+        {
+            if (classicId == "button_primary") return "spring_btn_primary_pressed";
+            if (classicId == "button_secondary") return "spring_btn_secondary_pressed";
+            return "";
+        }
+
+        private static void ApplyBinding(ThemeImageBinding b)
+        {
+            if (b.Image == null) return;
+            string targetId = SpringFestivalTheme ? b.SpringSpriteId : b.ClassicSpriteId;
+            var sp = ArtCatalog.Instance.LoadUiSprite(targetId);
+            if (sp == null && targetId != b.ClassicSpriteId)
+            {
+                targetId = b.ClassicSpriteId;
+                sp = ArtCatalog.Instance.LoadUiSprite(targetId);
+            }
+            if (sp != null)
+            {
+                b.Image.sprite = sp;
+                b.Image.type = HasBorder(targetId) ? Image.Type.Sliced : Image.Type.Simple;
+                b.Image.color = Color.white;
+            }
+            else
+            {
+                b.Image.color = b.FallbackColor;
+            }
+
+            if (b.Button != null)
+            {
+                string pressedId = SpringFestivalTheme ? b.SpringPressedId : b.ClassicPressedId;
+                var pressedSp = string.IsNullOrEmpty(pressedId) ? null : ArtCatalog.Instance.LoadUiSprite(pressedId);
+                if (pressedSp != null)
+                {
+                    b.Button.transition = Selectable.Transition.SpriteSwap;
+                    var ss = b.Button.spriteState;
+                    ss.pressedSprite = pressedSp;
+                    ss.highlightedSprite = sp;
+                    ss.selectedSprite = sp;
+                    b.Button.spriteState = ss;
+                }
+                else
+                {
+                    b.Button.transition = Selectable.Transition.ColorTint;
+                }
+            }
         }
 
         private static bool HasBorder(string uiSpriteId)

@@ -112,6 +112,7 @@ namespace Yunjian.UI
         private Text _topRciText;
         private Text _topNetStatus;
         private Text _undergroundBtnText;
+        private Text _themeBtnText;
         private Text _toolHintText;
         private Text _chatLogText;
         private InputField _chatInput;
@@ -299,56 +300,75 @@ namespace Yunjian.UI
             _cityChromeRoot.transform.SetParent(_hudRoot.transform, false);
             TaoistUiFactory.Stretch(_cityChromeRoot.GetComponent<RectTransform>(), 0, 0, 0, 0);
 
-            // Top status bar
-            var topBar = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "TopBar", "paper_tile", TaoistUiFactory.PaperFallback);
+            // Top status bar（春节主题使用 spring_top_bar 80px 端头九宫格，经典主题切回 paper_tile）
+            var topBar = TaoistUiFactory.CreateThemedPanel(_cityChromeRoot.transform, "TopBar", "paper_tile", "spring_top_bar", TaoistUiFactory.PaperFallback);
             var tbRt = topBar.rectTransform;
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);
             tbRt.pivot = new Vector2(0.5f, 1f);
-            tbRt.anchoredPosition = new Vector2(0, -8);
-            tbRt.sizeDelta = new Vector2(-24, 82);
+            tbRt.anchoredPosition = new Vector2(0, -6);
+            tbRt.sizeDelta = new Vector2(-20, 88);
 
-            _topCityTitle = TaoistUiFactory.CreateText(topBar.transform, "CityTitle", "云间城记", 24, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
+            // 新春招财聚宝盆徽标（接入 spring_treasury_badge）
+            var treasuryBadge = TaoistUiFactory.CreatePanel(topBar.transform, "TreasuryBadge", "spring_treasury_badge", Color.clear);
+            treasuryBadge.preserveAspect = true;
+            var tbgRt = treasuryBadge.rectTransform;
+            tbgRt.anchorMin = new Vector2(0f, 0.5f);
+            tbgRt.anchorMax = new Vector2(0f, 0.5f);
+            tbgRt.pivot = new Vector2(0f, 0.5f);
+            tbgRt.anchoredPosition = new Vector2(16, 0);
+            tbgRt.sizeDelta = new Vector2(58, 58);
+
+            _topCityTitle = TaoistUiFactory.CreateText(topBar.transform, "CityTitle", "云间城记", 22, TaoistUiFactory.JadeAccent, TextAnchor.MiddleLeft);
             _topCityTitle.rectTransform.anchorMin = new Vector2(0f, 0.45f);
-            _topCityTitle.rectTransform.anchorMax = new Vector2(0.20f, 1f);
-            _topCityTitle.rectTransform.offsetMin = new Vector2(20, 0);
+            _topCityTitle.rectTransform.anchorMax = new Vector2(0.19f, 1f);
+            _topCityTitle.rectTransform.offsetMin = new Vector2(82, 0);
             _topCityTitle.rectTransform.offsetMax = Vector2.zero;
 
-            _topNetStatus = TaoistUiFactory.CreateText(topBar.transform, "NetStatus", "就绪", 16, TaoistUiFactory.InkDark, TextAnchor.MiddleLeft);
+            _topNetStatus = TaoistUiFactory.CreateText(topBar.transform, "NetStatus", "就绪", 15, TaoistUiFactory.InkDark, TextAnchor.MiddleLeft);
             _topNetStatus.rectTransform.anchorMin = new Vector2(0f, 0f);
-            _topNetStatus.rectTransform.anchorMax = new Vector2(0.20f, 0.45f);
-            _topNetStatus.rectTransform.offsetMin = new Vector2(20, 2);
+            _topNetStatus.rectTransform.anchorMax = new Vector2(0.19f, 0.45f);
+            _topNetStatus.rectTransform.offsetMin = new Vector2(82, 2);
             _topNetStatus.rectTransform.offsetMax = Vector2.zero;
 
-            _topStatsText = TaoistUiFactory.CreateText(topBar.transform, "Stats", "银两 50,000 | 人口 0 | 灵电 0/0 | 供水 0/0", 20, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
-            _topStatsText.rectTransform.anchorMin = new Vector2(0.20f, 0.42f);
-            _topStatsText.rectTransform.anchorMax = new Vector2(0.70f, 1f);
+            _topStatsText = TaoistUiFactory.CreateText(topBar.transform, "Stats", "银两 50,000 | 人口 0 | 灵电 0/0 | 供水 0/0", 19, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
+            _topStatsText.rectTransform.anchorMin = new Vector2(0.19f, 0.42f);
+            _topStatsText.rectTransform.anchorMax = new Vector2(0.66f, 1f);
             _topStatsText.rectTransform.offsetMin = Vector2.zero;
             _topStatsText.rectTransform.offsetMax = Vector2.zero;
 
-            _topRciText = TaoistUiFactory.CreateText(topBar.transform, "RCI", "RCI需求：住 +0  商 +0  工 +0  |  1950年1月", 17, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
-            _topRciText.rectTransform.anchorMin = new Vector2(0.20f, 0f);
-            _topRciText.rectTransform.anchorMax = new Vector2(0.70f, 0.44f);
+            _topRciText = TaoistUiFactory.CreateText(topBar.transform, "RCI", "RCI需求：住 +0  商 +0  工 +0  |  1950年1月", 16, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
+            _topRciText.rectTransform.anchorMin = new Vector2(0.19f, 0f);
+            _topRciText.rectTransform.anchorMax = new Vector2(0.66f, 0.44f);
             _topRciText.rectTransform.offsetMin = Vector2.zero;
             _topRciText.rectTransform.offsetMax = Vector2.zero;
 
-            var ugBtn = TaoistUiFactory.CreateButton(topBar.transform, "UndergroundBtn", "地下管网(U)", "button_primary", 18, () =>
+            var ugBtn = TaoistUiFactory.CreateButton(topBar.transform, "UndergroundBtn", "地下管网(U)", "button_primary", 16, () =>
                 _renderer.SetUndergroundView(!_renderer.IsUndergroundView));
             _undergroundBtnText = ugBtn.GetComponentInChildren<Text>();
-            AnchorTopBtn(ugBtn.GetComponent<RectTransform>(), 0.71f, 0.805f);
+            AnchorTopBtn(ugBtn.GetComponent<RectTransform>(), 0.665f, 0.748f);
 
-            var budgetBtn = TaoistUiFactory.CreateButton(topBar.transform, "BudgetBtn", "财政预算", "button_secondary", 18, () =>
+            var budgetBtn = TaoistUiFactory.CreateButton(topBar.transform, "BudgetBtn", "财政预算", "button_secondary", 16, () =>
                 _budgetPanel.SetVisible(!_budgetPanel.IsOpen));
             budgetBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
-            AnchorTopBtn(budgetBtn.GetComponent<RectTransform>(), 0.81f, 0.895f);
+            AnchorTopBtn(budgetBtn.GetComponent<RectTransform>(), 0.752f, 0.828f);
 
-            var menuBtn = TaoistUiFactory.CreateButton(topBar.transform, "MenuBtn", "切换城池", "button_secondary", 18, () =>
+            var themeBtn = TaoistUiFactory.CreateButton(topBar.transform, "ThemeToggleBtn", "新春主题", "button_secondary", 16, () =>
+            {
+                TaoistUiFactory.SetSpringFestivalTheme(!TaoistUiFactory.SpringFestivalTheme);
+                if (_themeBtnText != null) _themeBtnText.text = TaoistUiFactory.SpringFestivalTheme ? "新春主题" : "经典主题";
+            });
+            _themeBtnText = themeBtn.GetComponentInChildren<Text>();
+            _themeBtnText.color = TaoistUiFactory.InkDark;
+            AnchorTopBtn(themeBtn.GetComponent<RectTransform>(), 0.832f, 0.908f);
+
+            var menuBtn = TaoistUiFactory.CreateButton(topBar.transform, "MenuBtn", "切换城池", "button_secondary", 16, () =>
             {
                 _net.Disconnect();
                 ShowLoginMenu();
             });
             menuBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
-            AnchorTopBtn(menuBtn.GetComponent<RectTransform>(), 0.90f, 0.99f);
+            AnchorTopBtn(menuBtn.GetComponent<RectTransform>(), 0.912f, 0.99f);
 
             // Left-bottom multiplayer chat drawer
             var chatPanel = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "ChatPanel", "panel_content", new Color(0.95f, 0.92f, 0.85f, 0.90f));
@@ -412,8 +432,8 @@ namespace Yunjian.UI
             _minimap = _cityChromeRoot.AddComponent<MinimapPanel>();
             _minimap.Initialize(_cityChromeRoot.transform, _mapState, _cam);
 
-            // Bottom categorized construction toolbar
-            var bottomBar = TaoistUiFactory.CreatePanel(_cityChromeRoot.transform, "BuildToolbar", "paper_tile", TaoistUiFactory.PaperFallback);
+            // Bottom categorized construction toolbar（春节主题使用 spring_bottom_bar 80px 端头九宫格）
+            var bottomBar = TaoistUiFactory.CreateThemedPanel(_cityChromeRoot.transform, "BuildToolbar", "paper_tile", "spring_bottom_bar", TaoistUiFactory.PaperFallback);
             var bbRt = bottomBar.rectTransform;
             bbRt.anchorMin = new Vector2(0f, 0f);
             bbRt.anchorMax = new Vector2(1f, 0f);

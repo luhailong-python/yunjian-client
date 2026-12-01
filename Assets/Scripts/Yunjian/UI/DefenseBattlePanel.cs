@@ -223,8 +223,8 @@ namespace Yunjian.UI
             exRt.anchoredPosition = new Vector2(-18, -22);
             exRt.sizeDelta = new Vector2(188, 52);
 
-            // 底部战术操作栏
-            var bottomBar = TaoistUiFactory.CreatePanel(_battleHudRoot.transform, "DefenseBottomBar", "paper_tile", TaoistUiFactory.PaperFallback);
+            // 底部战术操作栏（春节主题使用 spring_bottom_bar）
+            var bottomBar = TaoistUiFactory.CreateThemedPanel(_battleHudRoot.transform, "DefenseBottomBar", "paper_tile", "spring_bottom_bar", TaoistUiFactory.PaperFallback);
             var bbRt = bottomBar.rectTransform;
             bbRt.anchorMin = new Vector2(0.5f, 0f);
             bbRt.anchorMax = new Vector2(0.5f, 0f);
@@ -572,7 +572,10 @@ namespace Yunjian.UI
         {
             if (res == null) return;
             bool localWin = (_defNet.LocalTeam == "defender" && res.defenderVictory) || (_defNet.LocalTeam == "attacker" && !res.defenderVictory);
-            var bannerSp = ArtCatalog.Instance.LoadUiSprite(localWin ? "defense_result_victory" : "defense_result_defeat");
+            string bannerId = localWin
+                ? (TaoistUiFactory.SpringFestivalTheme ? "spring_defense_victory_banner" : "defense_result_victory")
+                : "defense_result_defeat";
+            var bannerSp = ArtCatalog.Instance.LoadUiSprite(bannerId);
             if (bannerSp != null) _resultBannerImg.sprite = bannerSp;
             _resultTitleText.text = localWin ? "护 城 大 捷" : "防 线 失 守";
             _resultBodyText.text = $"{res.summaryText}\n\n击溃妖魔：{res.totalKills}   |   抵御波次：{res.wavesCleared}\n国库奖励：+{res.rewardSilver:N0} 两   |   城池荣誉：+{res.rewardHonor}";

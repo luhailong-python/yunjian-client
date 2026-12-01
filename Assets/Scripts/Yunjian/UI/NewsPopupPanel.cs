@@ -30,6 +30,18 @@ namespace Yunjian.UI
             var panel = TaoistUiFactory.CreatePanel(_root.transform, "PaperBg", "panel_main", TaoistUiFactory.PaperFallback);
             TaoistUiFactory.Stretch(panel.rectTransform, 0, 0, 0, 0);
 
+            // 新春报刊顶部装饰横幅（接入 spring_news_header）
+            var headerBanner = TaoistUiFactory.CreatePanel(panel.transform, "NewsHeaderBanner", "spring_news_header", Color.clear);
+            headerBanner.preserveAspect = true;
+            var hbRt = headerBanner.rectTransform;
+            hbRt.anchorMin = new Vector2(0.5f, 1f);
+            hbRt.anchorMax = new Vector2(0.5f, 1f);
+            hbRt.pivot = new Vector2(0.5f, 0.5f);
+            hbRt.anchoredPosition = new Vector2(0, -10);
+            hbRt.sizeDelta = new Vector2(560, 82);
+            TaoistUiFactory.OnThemeChanged += () => { if (headerBanner != null) headerBanner.gameObject.SetActive(TaoistUiFactory.SpringFestivalTheme); };
+            headerBanner.gameObject.SetActive(TaoistUiFactory.SpringFestivalTheme);
+
             var illGo = new GameObject("Illustration", typeof(RectTransform), typeof(Image));
             illGo.transform.SetParent(panel.transform, false);
             _illustration = illGo.GetComponent<Image>();

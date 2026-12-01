@@ -42,8 +42,8 @@ namespace Yunjian.UI
             bg.preserveAspect = false;
             TaoistUiFactory.Stretch(bg.rectTransform, 0, 0, 0, 0);
 
-            // 顶部标题条
-            var topBar = TaoistUiFactory.CreatePanel(_root.transform, "TopHeader", "paper_tile", TaoistUiFactory.PaperFallback);
+            // 顶部标题条（春节主题使用 spring_top_bar）
+            var topBar = TaoistUiFactory.CreateThemedPanel(_root.transform, "TopHeader", "paper_tile", "spring_top_bar", TaoistUiFactory.PaperFallback);
             var tbRt = topBar.rectTransform;
             tbRt.anchorMin = new Vector2(0f, 1f);
             tbRt.anchorMax = new Vector2(1f, 1f);

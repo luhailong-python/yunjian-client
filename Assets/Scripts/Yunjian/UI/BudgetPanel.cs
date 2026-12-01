@@ -42,6 +42,15 @@ namespace Yunjian.UI
             pRt.anchorMax = new Vector2(0.5f, 0.5f);
             pRt.sizeDelta = new Vector2(780, 520);
 
+            var badge = TaoistUiFactory.CreatePanel(panel.transform, "TreasuryBadge", "spring_treasury_badge", Color.clear);
+            badge.preserveAspect = true;
+            var bgRt = badge.rectTransform;
+            bgRt.anchorMin = new Vector2(0f, 1f);
+            bgRt.anchorMax = new Vector2(0f, 1f);
+            bgRt.pivot = new Vector2(0f, 1f);
+            bgRt.anchoredPosition = new Vector2(68, -40);
+            bgRt.sizeDelta = new Vector2(64, 64);
+
             var title = TaoistUiFactory.CreateText(panel.transform, "Title", "云间府库 · 税率与市政债券", 30, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
             var tRt = title.rectTransform;
             tRt.anchorMin = new Vector2(0f, 1f);
