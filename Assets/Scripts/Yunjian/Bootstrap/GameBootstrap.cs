@@ -38,6 +38,8 @@ namespace Yunjian.Bootstrap
             EnsureEventSystem();
             if (GetComponent<GamepadNavigationController>() == null)
                 gameObject.AddComponent<GamepadNavigationController>();
+            if (GetComponent<YunjianAudioAndFeedback>() == null)
+                gameObject.AddComponent<YunjianAudioAndFeedback>();
             ArtCatalog.Instance.Load();
 
             Camera cam = Camera.main;
@@ -99,6 +101,8 @@ namespace Yunjian.Bootstrap
             // Wire player build / zone / underground / terrain / disaster actions -> server (with offline fallback)
             _worldRenderer.OnRequestPlace += (assetId, x, y, w, h) =>
             {
+                YunjianAudioAndFeedback.Instance?.PlayBuildClick();
+                YunjianAudioAndFeedback.Instance?.SpawnWorldFloatText(IsometricGrid.GridToWorld(x, y, _mapState.GetElevation(x, y)), "兴建落成", new Color(0.95f, 0.85f, 0.35f, 1f), 0.7f, 0.10f);
                 if (_net.IsOnline)
                     _net.SendPlaceBuilding(assetId, x, y, w, h);
                 else

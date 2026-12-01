@@ -17,6 +17,7 @@ namespace Yunjian.Platform
         public bool SupportsTouch => true;
         public bool SupportsGamepad => true;
         public PlatformAssetDeliveryConfig AssetConfig { get; private set; }
+        public PlatformMonetizationPolicy Monetization { get; private set; }
 
         public void Initialize()
         {
@@ -60,6 +61,17 @@ namespace Yunjian.Platform
                 maxInitialPackageMb = 120,
                 remoteCdnBaseUrl = ""
             };
+            Monetization = new PlatformMonetizationPolicy
+            {
+                model = MonetizationModel.FreeWithCosmeticsAndAdFree,
+                allowsVoluntaryRewardedAd = true,
+                allowsForcedInterstitialAd = false,
+                supportsAdFreeForeverCard = true,
+                supportsDlcExpansion = false,
+                supportsCosmeticDirectPurchase = true,
+                zeroPayToWin = true,
+                summaryZh = "移动端良心策略：免费体验全部核心玩法 + 0 数值外观直购 + 永久免广告特权卡（严禁强制插屏）"
+            };
         }
 
         public void RequestAuthTicket(Action<PlatformAuthTicket> callback)
@@ -79,6 +91,29 @@ namespace Yunjian.Platform
         {
             GUIUtility.systemCopyBuffer = $"【云间城记】快来加入我的联机仙城「{cityName}」（房间号：{cityId}）";
             return true;
+        }
+
+        public bool ShareBattleInviteCode(string inviteCode, string cityName, string modeZh)
+        {
+            GUIUtility.systemCopyBuffer = $"【云间城记】快来和我一起打「{cityName}」{modeZh}！邀请码：{inviteCode}";
+            return true;
+        }
+
+        public void ShowVoluntaryRewardedAd(string placement, bool hasAdFreeCard, Action<bool, string> callback)
+        {
+            if (hasAdFreeCard)
+            {
+                callback?.Invoke(true, "永久免广告特权卡生效：已免观看广告直接领取！");
+                return;
+            }
+            Debug.Log($"[MobilePlatform] Voluntary rewarded ad hook ready placement={placement} channel={PlatformTag}");
+            callback?.Invoke(true, "纯自愿激励视频演示完成（正式打包接对应渠道聚合 SDK）");
+        }
+
+        public void RequestStorePurchase(string skuId, Action<bool, string> callback)
+        {
+            Debug.Log($"[MobilePlatform] Store IAP hook ready channel={PlatformTag} sku={skuId}");
+            callback?.Invoke(true, $"[{DisplayNameZh}] 纯外观/特权直购预留回调成功（开发核验模式）");
         }
 
         public void UnlockAchievement(string achievementId)

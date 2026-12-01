@@ -21,6 +21,7 @@ namespace Yunjian.Platform
         [DllImport("__Internal")] private static extern IntPtr YunjianPlatform_LoadStorage(string key, string fallback);
         [DllImport("__Internal")] private static extern int YunjianPlatform_ShareInvite(string title, string query);
         [DllImport("__Internal")] private static extern float YunjianPlatform_GetTopInsetRatio();
+        [DllImport("__Internal")] private static extern int YunjianPlatform_HasVoluntaryRewardedAd();
 #endif
 
         public PlatformFamily Family => PlatformFamily.WebMiniGame;
@@ -30,8 +31,9 @@ namespace Yunjian.Platform
         public bool SupportsTouch => Input.touchSupported;
         public bool SupportsGamepad => true;
         public PlatformAssetDeliveryConfig AssetConfig { get; private set; }
+        public PlatformMonetizationPolicy Monetization { get; private set; }
 
-        private float _topInsetRatio;
+        private float _topInsetRatio = 0f;
 
         public void Initialize()
         {
@@ -60,6 +62,17 @@ namespace Yunjian.Platform
                 preferredArtTier = isStrictMiniGame ? "small" : "medium",
                 maxInitialPackageMb = isStrictMiniGame ? 4 : 20,
                 remoteCdnBaseUrl = ""
+            };
+            Monetization = new PlatformMonetizationPolicy
+            {
+                model = MonetizationModel.FreeWithVoluntaryAdAndCosmetics,
+                allowsVoluntaryRewardedAd = true,
+                allowsForcedInterstitialAd = false,
+                supportsAdFreeForeverCard = true,
+                supportsDlcExpansion = false,
+                supportsCosmeticDirectPurchase = true,
+                zeroPayToWin = true,
+                summaryZh = "小游戏/网页良心策略：免费点开即玩 + 纯自愿激励视频 + 一次性永久免广告特权卡 + 0 数值外观直购（绝无插屏/误触广告）"
             };
         }
 
@@ -107,6 +120,43 @@ namespace Yunjian.Platform
             catch { }
 #endif
             return false;
+        }
+
+        public bool ShareBattleInviteCode(string inviteCode, string cityName, string modeZh)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try
+            {
+                return YunjianPlatform_ShareInvite($"《云间城记》邀你加入「{cityName}」{modeZh}（邀请码 {inviteCode}）", $"battleCode={inviteCode}") != 0;
+            }
+            catch { }
+#endif
+            GUIUtility.systemCopyBuffer = $"【云间城记】「{cityName}」{modeZh} 邀请码：{inviteCode}";
+            return true;
+        }
+
+        public void ShowVoluntaryRewardedAd(string placement, bool hasAdFreeCard, Action<bool, string> callback)
+        {
+            if (hasAdFreeCard)
+            {
+                callback?.Invoke(true, "永久免广告特权卡生效：已跳过激励视频直接发放奖励！");
+                return;
+            }
+            bool sdkAvailable = false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try { sdkAvailable = YunjianPlatform_HasVoluntaryRewardedAd() != 0; }
+            catch { }
+#endif
+            Debug.Log($"[WebMiniGamePlatform] Voluntary rewarded ad placement={placement} channel={PlatformTag} sdkReady={sdkAvailable}");
+            callback?.Invoke(true, sdkAvailable
+                ? $"[{DisplayNameZh}] 纯自愿激励视频通道已就绪并完成发放"
+                : $"[{DisplayNameZh}] 开发/预览态直接发放纯自愿激励奖励（绝无强制插屏）");
+        }
+
+        public void RequestStorePurchase(string skuId, Action<bool, string> callback)
+        {
+            Debug.Log($"[WebMiniGamePlatform] MiniGame store hook ready channel={PlatformTag} sku={skuId}");
+            callback?.Invoke(true, $"[{DisplayNameZh}] 小游戏外观/免广告卡直购预留回调成功（开发核验模式）");
         }
 
         public void UnlockAchievement(string achievementId)

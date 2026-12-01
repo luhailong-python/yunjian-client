@@ -45,6 +45,8 @@ namespace Yunjian.Network
         public int honor;
         public bool hasDisaster;
         public bool openBuild;
+        public int charmCount;
+        public string sharedThemeId;
     }
 
     [Serializable]
@@ -218,6 +220,159 @@ namespace Yunjian.Network
         public int honor;
         public float mapX;
         public float mapY;
+        public int charmCount;
+        public string sharedThemeId;
+        public List<string> unlockedLandmarks = new List<string>();
+        public CityDefenseSynergyDto defenseSynergy = new CityDefenseSynergyDto();
+        public List<CityMilestoneDto> milestones = new List<CityMilestoneDto>();
+    }
+
+    [Serializable]
+    public class CityDefenseSynergyDto
+    {
+        public int powerCoveragePct;
+        public int waterCoveragePct;
+        public int thunderHastePct;
+        public int waterSlowPct;
+        public int repairBoostPct;
+        public int startSpiritBonus;
+        public int maxHpBonus;
+        public List<string> summaryTags = new List<string>();
+    }
+
+    [Serializable]
+    public class CityMilestoneDto
+    {
+        public string milestoneId;
+        public string title;
+        public string description;
+        public bool completed;
+        public long rewardSilver;
+        public int rewardHonor;
+    }
+
+    [Serializable]
+    public class NeighborCharmRequest
+    {
+        public string fromCityId;
+        public string targetCityId;
+        public string greeting;
+    }
+
+    [Serializable]
+    public class NeighborCharmResponse
+    {
+        public bool ok;
+        public string error;
+        public int honorGranted;
+        public long silverBonus;
+        public int journeyXpGranted;
+        public string message;
+    }
+
+    [Serializable]
+    public class CosmeticCatalogItemDto
+    {
+        public string itemId;
+        public string category;
+        public string name;
+        public string description;
+        public int priceCny;
+        public int cosmeticCoinsCost;
+        public bool zeroPayToWin;
+        public string applicablePlatforms;
+        public bool shareableInRoom;
+        public string previewAssetId;
+    }
+
+    [Serializable]
+    public class JourneyTierDto
+    {
+        public int tier;
+        public int requiredXp;
+        public string freeRewardId;
+        public string freeRewardLabel;
+        public int freeCosmeticCoins;
+        public string passRewardId;
+        public string passRewardLabel;
+        public int passCosmeticCoins;
+    }
+
+    [Serializable]
+    public class PlayerCommerceProfileDto
+    {
+        public string playerId;
+        public string nickname;
+        public int cosmeticCoins;
+        public List<string> ownedItems = new List<string>();
+        public string equippedTheme;
+        public string equippedTowerSkin;
+        public string equippedFrame;
+        public string equippedTitle;
+        public string equippedBanner;
+        public bool shareThemeInRoom;
+        public bool adFreeForever;
+        public bool journeyPassOwned;
+        public int journeyXp;
+        public int journeyLevel;
+        public List<int> claimedFreeTiers = new List<int>();
+        public List<int> claimedPassTiers = new List<int>();
+        public string themeTrialItemId;
+        public long themeTrialUntilUnix;
+    }
+
+    [Serializable]
+    public class ProfileCommerceResponse
+    {
+        public bool ok;
+        public string error;
+        public bool zeroPayToWinGuaranteed;
+        public bool neverExpiresPass;
+        public bool noForcedInterstitialAds;
+        public PlayerCommerceProfileDto profile;
+        public List<CosmeticCatalogItemDto> catalog = new List<CosmeticCatalogItemDto>();
+        public List<JourneyTierDto> journeyTiers = new List<JourneyTierDto>();
+    }
+
+    [Serializable]
+    public class EquipCosmeticRequest
+    {
+        public string category;
+        public string itemId;
+        public bool shareThemeInRoom;
+    }
+
+    [Serializable]
+    public class UnlockCommerceItemRequest
+    {
+        public string itemId;
+        public string source;
+    }
+
+    [Serializable]
+    public class ClaimJourneyTierRequest
+    {
+        public int tier;
+        public string track;
+    }
+
+    [Serializable]
+    public class VoluntaryRewardedAdRequest
+    {
+        public string placement;
+        public string targetItemId;
+    }
+
+    [Serializable]
+    public class VoluntaryRewardedAdResponse
+    {
+        public bool ok;
+        public string error;
+        public bool skippedByAdFreeCard;
+        public int grantedCosmeticCoins;
+        public string trialItemId;
+        public long trialUntilUnix;
+        public string message;
     }
 
     [Serializable]
@@ -484,6 +639,24 @@ namespace Yunjian.Network
     }
 
     [Serializable]
+    public class CitySynergyRequestDto
+    {
+        public int thunderHastePct;
+        public int waterSlowPct;
+        public int repairBoostPct;
+        public int startSpiritBonus;
+        public int maxHpBonus;
+    }
+
+    [Serializable]
+    public class BlessingOptionDto
+    {
+        public string blessingId;
+        public string title;
+        public string description;
+    }
+
+    [Serializable]
     public class CreateDefenseRoomRequest
     {
         public string mode; // coop_wave | pvp_duel
@@ -493,6 +666,8 @@ namespace Yunjian.Network
         public int gridHeight;
         public int powerBonus;
         public int waterBonus;
+        public CitySynergyRequestDto synergy = new CitySynergyRequestDto();
+        public string sharedThemeId;
         public List<FloatCoordDto> roadPath = new List<FloatCoordDto>();
     }
 
@@ -500,11 +675,13 @@ namespace Yunjian.Network
     public class DefenseRoomSummaryDto
     {
         public string roomId;
+        public string inviteCode;
         public string mode;
         public string cityId;
         public string cityName;
         public string hostPlayerId;
         public string hostName;
+        public string sharedThemeId;
         public string status;
         public int currentWave;
         public int maxWaves;
@@ -576,15 +753,18 @@ namespace Yunjian.Network
         public float fromY;
         public float toX;
         public float toY;
+        public int damage;
     }
 
     [Serializable]
     public class BattleStateSnapshotDto
     {
         public string roomId;
+        public string inviteCode;
         public string mode;
         public string cityId;
         public string cityName;
+        public string sharedThemeId;
         public string status;
         public int currentWave;
         public int maxWaves;
@@ -594,6 +774,11 @@ namespace Yunjian.Network
         public int shieldSeconds;
         public int reinforceSeconds;
         public int totalKills;
+        public int comboCount;
+        public int blessingRerollsLeft;
+        public List<BlessingOptionDto> pendingBlessings = new List<BlessingOptionDto>();
+        public List<string> activeBlessings = new List<string>();
+        public List<string> synergySummary = new List<string>();
         public List<FloatCoordDto> roadPath = new List<FloatCoordDto>();
         public List<DefensePlayerDto> players = new List<DefensePlayerDto>();
         public List<DefenseTowerDto> towers = new List<DefenseTowerDto>();
@@ -637,6 +822,18 @@ namespace Yunjian.Network
     public class SwitchTeamPayload
     {
         public string team;
+    }
+
+    [Serializable]
+    public class ChooseBlessingPayload
+    {
+        public string blessingId;
+    }
+
+    [Serializable]
+    public class RerollBlessingPayload
+    {
+        public bool usedAdFreeCard;
     }
 
     [Serializable]

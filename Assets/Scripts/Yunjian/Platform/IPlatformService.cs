@@ -78,6 +78,26 @@ namespace Yunjian.Platform
         public string remoteCdnBaseUrl;
     }
 
+    public enum MonetizationModel
+    {
+        BuyToPlayPlusDlc,
+        FreeWithVoluntaryAdAndCosmetics,
+        FreeWithCosmeticsAndAdFree
+    }
+
+    [Serializable]
+    public class PlatformMonetizationPolicy
+    {
+        public MonetizationModel model;
+        public bool allowsVoluntaryRewardedAd;
+        public bool allowsForcedInterstitialAd; // 全平台永久为 false，严禁强制插屏/误触广告
+        public bool supportsAdFreeForeverCard;
+        public bool supportsDlcExpansion;
+        public bool supportsCosmeticDirectPurchase = true;
+        public bool zeroPayToWin = true;
+        public string summaryZh;
+    }
+
     /// <summary>
     /// 全主流平台统一适配层接口（3 大运行时底座 + 主机预留）。
     /// 核心城建玩法、联机协议与守城战局全部面向本接口编程，实现零平台耦合。
@@ -91,10 +111,14 @@ namespace Yunjian.Platform
         bool SupportsTouch { get; }
         bool SupportsGamepad { get; }
         PlatformAssetDeliveryConfig AssetConfig { get; }
+        PlatformMonetizationPolicy Monetization { get; }
 
         void Initialize();
         void RequestAuthTicket(Action<PlatformAuthTicket> callback);
         bool InviteFriendToCity(string cityId, string cityName);
+        bool ShareBattleInviteCode(string inviteCode, string cityName, string modeZh);
+        void ShowVoluntaryRewardedAd(string placement, bool hasAdFreeCard, Action<bool, string> callback);
+        void RequestStorePurchase(string skuId, Action<bool, string> callback);
         void UnlockAchievement(string achievementId);
         void SavePreference(string key, string value);
         string LoadPreference(string key, string defaultValue = "");

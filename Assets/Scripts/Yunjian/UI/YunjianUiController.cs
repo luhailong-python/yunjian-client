@@ -126,6 +126,7 @@ namespace Yunjian.UI
         private WorldMapPanel _worldMapPanel;
         private TradeMarketPanel _tradePanel;
         private DefenseBattlePanel _defensePanel;
+        private FairCommercePanel _fairCommercePanel;
 
         private readonly List<string> _chatLines = new List<string>();
         private readonly List<Image> _catTabImages = new List<Image>();
@@ -418,7 +419,7 @@ namespace Yunjian.UI
             mdRt.anchorMax = new Vector2(1f, 1f);
             mdRt.pivot = new Vector2(1f, 1f);
             mdRt.anchoredPosition = new Vector2(-14, -98);
-            mdRt.sizeDelta = new Vector2(580, 90);
+            mdRt.sizeDelta = new Vector2(670, 90);
             var mdHlg = mpDock.GetComponent<HorizontalLayoutGroup>();
             mdHlg.spacing = 8;
             mdHlg.childForceExpandWidth = true;
@@ -427,6 +428,7 @@ namespace Yunjian.UI
             AddDockButton(mpDock.transform, "mp_world_map", "大地图", () => _worldMapPanel?.SetVisible(true));
             AddDockButton(mpDock.transform, "mp_defense_battle", "守城演武", () => _defensePanel?.SetLobbyVisible(true));
             AddDockButton(mpDock.transform, "mp_trade_market", "跨城商贸", () => _tradePanel?.SetVisible(true));
+            AddDockButton(mpDock.transform, "spring_treasury_badge", "雅集外观", () => _fairCommercePanel?.SetVisible(true));
             AddDockButton(mpDock.transform, "mp_friends", "权限头像", () => _rosterPanel?.SetVisible(true));
             AddDockButton(mpDock.transform, "news", "云间早报", ShowLatestNews);
             AddDockButton(mpDock.transform, "mp_chat", "公屏开关", () => { if (_chatPanelGo != null) _chatPanelGo.SetActive(!_chatPanelGo.activeSelf); });
@@ -524,8 +526,12 @@ namespace Yunjian.UI
             };
             _worldMapPanel.OnLaunchBattleForCity += (city, mode) => _defensePanel?.LaunchBattleForCity(city, mode);
 
+            _fairCommercePanel = _hudRoot.AddComponent<FairCommercePanel>();
+            _fairCommercePanel.Initialize(_hudRoot.transform, _net, _mapState);
+
             _defensePanel = _hudRoot.AddComponent<DefenseBattlePanel>();
             _defensePanel.Initialize(_hudRoot.transform, _net, _defenseNet, _mapState, _battleRenderer);
+            _defensePanel.SetFairCommerce(_fairCommercePanel);
             _defensePanel.OnBattleModeChanged += inBattle =>
             {
                 if (_cityChromeRoot != null) _cityChromeRoot.SetActive(!inBattle);

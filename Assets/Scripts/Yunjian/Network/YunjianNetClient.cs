@@ -131,6 +131,41 @@ namespace Yunjian.Network
                 new NeighborAidRequest { fromCityId = fromCityId, targetCityId = targetCityId, silverGift = silverGift }, callback));
         }
 
+        public void SendNeighborCharm(string fromCityId, string targetCityId, string greeting, Action<NeighborCharmResponse> callback)
+        {
+            StartCoroutine(PostJson<NeighborCharmRequest, NeighborCharmResponse>("/api/v1/world/charm",
+                new NeighborCharmRequest { fromCityId = fromCityId, targetCityId = targetCityId, greeting = greeting }, callback));
+        }
+
+        public void FetchProfileCommerce(Action<ProfileCommerceResponse> callback)
+        {
+            StartCoroutine(GetJson<ProfileCommerceResponse>("/api/v1/profile/commerce", callback));
+        }
+
+        public void EquipCosmetic(string category, string itemId, bool shareThemeInRoom, Action<ProfileCommerceResponse> callback)
+        {
+            StartCoroutine(PostJson<EquipCosmeticRequest, ProfileCommerceResponse>("/api/v1/profile/equip",
+                new EquipCosmeticRequest { category = category, itemId = itemId, shareThemeInRoom = shareThemeInRoom }, callback));
+        }
+
+        public void UnlockCommerceItem(string itemId, string source, Action<ProfileCommerceResponse> callback)
+        {
+            StartCoroutine(PostJson<UnlockCommerceItemRequest, ProfileCommerceResponse>("/api/v1/profile/unlock",
+                new UnlockCommerceItemRequest { itemId = itemId, source = source }, callback));
+        }
+
+        public void ClaimJourneyTier(int tier, string track, Action<ProfileCommerceResponse> callback)
+        {
+            StartCoroutine(PostJson<ClaimJourneyTierRequest, ProfileCommerceResponse>("/api/v1/profile/journey/claim",
+                new ClaimJourneyTierRequest { tier = tier, track = track }, callback));
+        }
+
+        public void ClaimVoluntaryRewardedAd(string placement, string targetItemId, Action<VoluntaryRewardedAdResponse> callback)
+        {
+            StartCoroutine(PostJson<VoluntaryRewardedAdRequest, VoluntaryRewardedAdResponse>("/api/v1/profile/rewarded-ad",
+                new VoluntaryRewardedAdRequest { placement = placement, targetItemId = targetItemId }, callback));
+        }
+
         public void ListCities(Action<ListCitiesResponse> callback)
         {
             StartCoroutine(GetJson<ListCitiesResponse>("/api/v1/cities", callback));

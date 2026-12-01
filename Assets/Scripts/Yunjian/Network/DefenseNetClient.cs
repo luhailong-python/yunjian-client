@@ -79,6 +79,12 @@ namespace Yunjian.Network
             StartCoroutine(GetJson<ListDefenseRoomsResponse>("/api/v1/defense/rooms", cb));
         }
 
+        public void LookupRoomByCode(string inviteCode, Action<ListDefenseRoomsResponse> cb)
+        {
+            string code = string.IsNullOrWhiteSpace(inviteCode) ? "" : inviteCode.Trim().ToUpperInvariant();
+            StartCoroutine(GetJson<ListDefenseRoomsResponse>("/api/v1/defense/rooms?code=" + UnityWebRequest.EscapeURL(code), cb));
+        }
+
         public void CreateRoom(CreateDefenseRoomRequest req, Action<CreateDefenseRoomResponse> cb)
         {
             StartCoroutine(PostJson<CreateDefenseRoomRequest, CreateDefenseRoomResponse>("/api/v1/defense/rooms", req, cb));
@@ -161,6 +167,42 @@ namespace Yunjian.Network
             }
         }
 
+        public void SendChooseBlessing(string blessingId)
+        {
+            if (IsOnline)
+            {
+                SendEnvelope("choose_blessing", new ChooseBlessingPayload { blessingId = blessingId });
+                return;
+            }
+            if (IsOfflineSim && LastState != null && LastState.pendingBlessings != null && LastState.pendingBlessings.Count > 0)
+            {
+                if (!LastState.activeBlessings.Contains(blessingId)) LastState.activeBlessings.Add(blessingId);
+                if (blessingId == "spirit_spring" && LastState.players.Count > 0)
+                    LastState.players[0].spirit = Mathf.Min(400, LastState.players[0].spirit + 45);
+                else if (blessingId == "jade_bastion")
+                    LastState.cityHp = Mathf.Min(LastState.maxCityHp, LastState.cityHp + 55);
+                LastState.pendingBlessings.Clear();
+                LastState.currentWave++;
+                EnqueueOfflineWave(LastState.currentWave);
+                OnBattleState?.Invoke(LastState);
+            }
+        }
+
+        public void SendRerollBlessing(bool usedAdFreeCard = false)
+        {
+            if (IsOnline)
+            {
+                SendEnvelope("reroll_blessing", new RerollBlessingPayload { usedAdFreeCard = usedAdFreeCard });
+                return;
+            }
+            if (IsOfflineSim && LastState != null && LastState.blessingRerollsLeft > 0 && LastState.pendingBlessings.Count > 0)
+            {
+                LastState.blessingRerollsLeft--;
+                OfferOfflineBlessings(true);
+                OnBattleState?.Invoke(LastState);
+            }
+        }
+
         // =================== 本地离线演示模式（未启动 defense_node 时也可完整演练） ===================
 
         public void StartOfflineDemoBattle(string mode, string cityId, string cityName, List<FloatCoordDto> roadPath, string team = "defender")
@@ -178,15 +220,21 @@ namespace Yunjian.Network
             LastState = new BattleStateSnapshotDto
             {
                 roomId = CurrentRoomId,
+                inviteCode = "YJDEMO",
                 mode = mode,
                 cityId = cityId,
                 cityName = cityName,
+                sharedThemeId = "theme_spring_festival",
                 status = "running",
                 currentWave = 1,
                 maxWaves = mode == "pvp_duel" ? 1 : 3,
                 remainingSeconds = mode == "pvp_duel" ? 60 : 120,
                 cityHp = 260,
                 maxCityHp = 260,
+                blessingRerollsLeft = mode == "pvp_duel" ? 0 : 1,
+                synergySummary = mode == "pvp_duel"
+                    ? new List<string> { "演武公平归一化：攻防数值完全平衡" }
+                    : new List<string> { "城池电厂：雷塔攻速+14%", "城池水脉：寒水减速+14%", "市政地标：开局灵力+24" },
                 roadPath = roadPath ?? new List<FloatCoordDto>
                 {
                     new FloatCoordDto { x = 4, y = 10 },
@@ -300,20 +348,31 @@ namespace Yunjian.Network
                     if (tgt != null)
                     {
                         int dmg = Mathf.RoundToInt((tw.kind == "thunder" ? 45 : (tw.kind == "fire" ? 28 : 18)) * (1f + 0.35f * (tw.level - 1)));
-                        cd = tw.kind == "thunder" ? 0.75f : 1.0f;
-                        LastState.effects.Add(new AttackEffectDto { kind = tw.kind, fromX = tw.x, fromY = tw.y, toX = tgt.x, toY = tgt.y });
+                        cd = tw.kind == "thunder" ? 0.68f : 1.0f;
+                        string fxKind = tw.kind;
+                        if (tw.kind == "thunder" && tgt.slowed)
+                        {
+                            dmg = Mathf.RoundToInt(dmg * (LastState.activeBlessings.Contains("thunder_chain") ? 1.6f : 1.35f));
+                            fxKind = "combo_shock";
+                            LastState.comboCount++;
+                        }
                         if (tw.kind == "fire" || tw.kind == "water")
                         {
+                            bool scorch = false;
                             foreach (var en in LastState.enemies)
                             {
                                 if (en.hp > 0 && Vector2.Distance(new Vector2(en.x, en.y), new Vector2(tgt.x, tgt.y)) <= 1.9f)
                                 {
-                                    en.hp -= dmg;
-                                    if (tw.kind == "water") { en.slowed = true; _offlineSlow[en.enemyId] = 2.4f; }
+                                    int hit = dmg;
+                                    if (tw.kind == "fire" && en.slowed) { hit = Mathf.RoundToInt(hit * 1.25f); scorch = true; }
+                                    en.hp -= hit;
+                                    if (tw.kind == "water") { en.slowed = true; _offlineSlow[en.enemyId] = 2.6f; }
                                 }
                             }
+                            if (scorch) { fxKind = "combo_scorch"; LastState.comboCount++; }
                         }
                         else tgt.hp -= dmg;
+                        LastState.effects.Add(new AttackEffectDto { kind = fxKind, fromX = tw.x, fromY = tw.y, toX = tgt.x, toY = tgt.y, damage = dmg });
                     }
                 }
                 _offlineTowerCd[tw.towerId] = cd;
@@ -367,12 +426,29 @@ namespace Yunjian.Network
                 if (LastState.mode == "coop_wave" && _offlineSpawns.Count == 0 && LastState.enemies.Count == 0)
                 {
                     if (LastState.currentWave >= LastState.maxWaves) { FinishOfflineMatch(true); return; }
-                    LastState.currentWave++;
-                    EnqueueOfflineWave(LastState.currentWave);
+                    if (LastState.pendingBlessings.Count == 0)
+                    {
+                        OfferOfflineBlessings(false);
+                    }
                 }
                 if (LastState.mode == "pvp_duel" && LastState.remainingSeconds <= 0) { FinishOfflineMatch(true); return; }
             }
             OnBattleState?.Invoke(LastState);
+        }
+
+        private void OfferOfflineBlessings(bool alt)
+        {
+            LastState.pendingBlessings.Clear();
+            if (!alt)
+            {
+                LastState.pendingBlessings.Add(new BlessingOptionDto { blessingId = "thunder_chain", title = "五雷引电", description = "雷霆阵塔命中寒水减速目标时，感电爆伤提升至 +60%" });
+                LastState.pendingBlessings.Add(new BlessingOptionDto { blessingId = "spirit_spring", title = "灵泉涌动", description = "立即回复 45 灵力，畅快连造高阶阵塔" });
+            }
+            else
+            {
+                LastState.pendingBlessings.Add(new BlessingOptionDto { blessingId = "jade_bastion", title = "玄玉护城", description = "立即修复城防 55 耐久并强化护城结界" });
+                LastState.pendingBlessings.Add(new BlessingOptionDto { blessingId = "fortune_gold", title = "招财纳吉", description = "本局战后国库赏银与荣誉额外 +20%" });
+            }
         }
 
         private void FinishOfflineMatch(bool defenderWin)

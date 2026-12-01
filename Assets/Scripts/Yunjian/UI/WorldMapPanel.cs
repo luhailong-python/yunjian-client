@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using Yunjian.Core;
 using Yunjian.Network;
 using Yunjian.World;
 
@@ -97,33 +98,34 @@ namespace Yunjian.UI
             dRt.anchoredPosition = new Vector2(0, -24);
             dRt.sizeDelta = new Vector2(-46, 128);
 
-            // 4 个城际互动按钮
-            AddSideAction(side.transform, "VisitBtn", "访问该城", "button_primary", -160, () =>
+            // 5 个城际轻重互动按钮（含串门贴招财符轻社交）
+            AddSideAction(side.transform, "VisitBtn", "访问该城", "button_primary", -148, () =>
             {
                 if (_selectedCity == null) return;
                 SetVisible(false);
                 OnVisitCity?.Invoke(_selectedCity.cityId);
             }, "mp_visit_city");
-            AddSideAction(side.transform, "AidBtn", "灾情驰援（灭火 + 赠1,000两）", "button_secondary", -216, OnClickAid);
-            AddSideAction(side.transform, "CoopBtn", "发起协同守城（妖潮联防）", "button_primary", -272, () =>
+            AddSideAction(side.transform, "CharmBtn", "串门贴招财符（双方添喜+游历经验）", "button_primary", -196, OnClickNeighborCharm, "spring_treasury_badge");
+            AddSideAction(side.transform, "AidBtn", "灾情驰援（灭火 + 赠1,000两）", "button_secondary", -244, OnClickAid);
+            AddSideAction(side.transform, "CoopBtn", "发起协同守城（妖潮联防）", "button_primary", -292, () =>
             {
                 if (_selectedCity == null) return;
                 SetVisible(false);
                 OnLaunchBattleForCity?.Invoke(_selectedCity, "coop_wave");
             }, "mp_defense_battle");
-            AddSideAction(side.transform, "PvpBtn", "发起城主攻防演武（PvP）", "button_secondary", -328, () =>
+            AddSideAction(side.transform, "PvpBtn", "发起城主攻防演武（PvP公平）", "button_secondary", -340, () =>
             {
                 if (_selectedCity == null) return;
                 SetVisible(false);
                 OnLaunchBattleForCity?.Invoke(_selectedCity, "pvp_duel");
             });
 
-            _feedbackText = TaoistUiFactory.CreateText(side.transform, "Feedback", "", 16, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
+            _feedbackText = TaoistUiFactory.CreateText(side.transform, "Feedback", "", 15, TaoistUiFactory.JadeAccent, TextAnchor.MiddleCenter);
             var fRt = _feedbackText.rectTransform;
             fRt.anchorMin = new Vector2(0f, 1f);
             fRt.anchorMax = new Vector2(1f, 1f);
             fRt.pivot = new Vector2(0.5f, 1f);
-            fRt.anchoredPosition = new Vector2(0, -384);
+            fRt.anchoredPosition = new Vector2(0, -390);
             fRt.sizeDelta = new Vector2(-42, 34);
 
             var rankIcon = TaoistUiFactory.CreatePanel(side.transform, "RankIcon", "mp_rank", Color.clear);
@@ -168,7 +170,7 @@ namespace Yunjian.UI
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0, yOffset);
-            rt.sizeDelta = new Vector2(-48, 46);
+            rt.sizeDelta = new Vector2(-48, 42);
             if (!string.IsNullOrEmpty(iconId))
             {
                 var ic = TaoistUiFactory.CreatePanel(btn.transform, "BtnIcon", iconId, Color.clear);
@@ -290,7 +292,33 @@ namespace Yunjian.UI
         {
             _selectedCity = city;
             string alert = city.hasDisaster ? "【火情/灾情求援中！】" : "平安繁荣";
-            _detailText.text = $"【{city.name}】 Lv.{Mathf.Clamp(city.prosperityTier, 1, 4)}\n城主：{city.ownerName} · 在线 {city.onlinePlayers} 人\n人口：{city.population} · 建筑：{city.buildingCount} · 荣誉：{city.honor}\n状态：{alert}";
+            _detailText.text = $"【{city.name}】 Lv.{Mathf.Clamp(city.prosperityTier, 1, 4)}\n城主：{city.ownerName} · 在线 {city.onlinePlayers} 人\n人口：{city.population} · 建筑：{city.buildingCount} · 荣誉：{city.honor} · 招财符：{city.charmCount}\n状态：{alert}";
+        }
+
+        private void OnClickNeighborCharm()
+        {
+            if (_selectedCity == null) return;
+            if (_selectedCity.cityId == _state.CityId) { _feedbackText.text = "请选择邻城串门贴招财符哦！"; return; }
+            if (_net != null && _net.IsOnline)
+            {
+                _net.SendNeighborCharm(_state.CityId, _selectedCity.cityId, "招财进宝，岁岁长安！", resp =>
+                {
+                    if (resp != null && resp.ok)
+                    {
+                        _feedbackText.text = resp.message;
+                        YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+                        RefreshWorld();
+                    }
+                    else _feedbackText.text = "贴符失败：" + (resp?.error ?? "网络异常");
+                });
+            }
+            else
+            {
+                _selectedCity.charmCount++;
+                _feedbackText.text = $"[本地演练] 已赴【{_selectedCity.name}】贴上招财纳福符（+200两 · 荣誉+15 · 游历经验+30）！";
+                YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+                SelectCity(_selectedCity);
+            }
         }
 
         private void OnClickAid()

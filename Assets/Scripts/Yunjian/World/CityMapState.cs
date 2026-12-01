@@ -17,6 +17,13 @@ namespace Yunjian.World
         public string OwnerName { get; private set; } = "本地城主";
         public bool OpenBuild { get; private set; } = true;
         public int Honor { get; private set; }
+        public int CharmCount { get; private set; }
+        public string SharedThemeId { get; private set; } = "theme_spring_festival";
+        public CityDefenseSynergyDto DefenseSynergy { get; private set; } = new CityDefenseSynergyDto();
+        private readonly List<CityMilestoneDto> _milestones = new List<CityMilestoneDto>();
+        private readonly List<string> _unlockedLandmarks = new List<string>();
+        public IReadOnlyList<CityMilestoneDto> Milestones => _milestones;
+        public IReadOnlyList<string> UnlockedLandmarks => _unlockedLandmarks;
         public int Width { get; private set; } = 24;
         public int Height { get; private set; } = 24;
         public CityStatsDto Stats { get; private set; } = new CityStatsDto
@@ -133,6 +140,13 @@ namespace Yunjian.World
             OwnerName = string.IsNullOrEmpty(snap.ownerName) ? "云间仙府" : snap.ownerName;
             OpenBuild = snap.openBuild;
             Honor = snap.honor;
+            CharmCount = snap.charmCount;
+            SharedThemeId = string.IsNullOrEmpty(snap.sharedThemeId) ? "theme_spring_festival" : snap.sharedThemeId;
+            DefenseSynergy = snap.defenseSynergy ?? new CityDefenseSynergyDto();
+            _milestones.Clear();
+            if (snap.milestones != null) _milestones.AddRange(snap.milestones);
+            _unlockedLandmarks.Clear();
+            if (snap.unlockedLandmarks != null) _unlockedLandmarks.AddRange(snap.unlockedLandmarks);
             InitEmptyGrid(snap.width > 0 ? snap.width : 24, snap.height > 0 ? snap.height : 24);
             _newsArchive.Clear();
             if (snap.recentNews != null) _newsArchive.AddRange(snap.recentNews);
@@ -373,6 +387,28 @@ namespace Yunjian.World
                 ownerName = "本地城主",
                 width = 24,
                 height = 24,
+                charmCount = 3,
+                sharedThemeId = "theme_spring_festival",
+                defenseSynergy = new CityDefenseSynergyDto
+                {
+                    powerCoveragePct = 100,
+                    waterCoveragePct = 100,
+                    thunderHastePct = 18,
+                    waterSlowPct = 18,
+                    repairBoostPct = 15,
+                    startSpiritBonus = 24,
+                    maxHpBonus = 90,
+                    summaryTags = new List<string> { "灵电充沛：雷塔攻速+18%", "水脉通达：寒水缓速+18%", "地标聚灵：开局灵力+24" }
+                },
+                milestones = new List<CityMilestoneDto>
+                {
+                    new CityMilestoneDto { milestoneId = "ms_power_water", title = "初通水电", description = "城池同时具备供电产出与地下供水覆盖（一次性目标，无每日任务）", completed = true, rewardSilver = 800, rewardHonor = 20 },
+                    new CityMilestoneDto { milestoneId = "ms_pop_150", title = "百户云集", description = "城池人口达到 150 人", completed = true, rewardSilver = 1200, rewardHonor = 30 },
+                    new CityMilestoneDto { milestoneId = "ms_landmark", title = "立城公署", description = "城内建成府衙、城主府或奇观地标", completed = true, rewardSilver = 1000, rewardHonor = 25 },
+                    new CityMilestoneDto { milestoneId = "ms_trade_or_aid", title = "四海睦邻", description = "完成任意一次跨城商贸、邻城驰援或串门贴招财符", completed = false, rewardSilver = 1500, rewardHonor = 40 },
+                    new CityMilestoneDto { milestoneId = "ms_first_defense", title = "护城初捷", description = "参与一次协同守城或攻防演武并取胜", completed = false, rewardSilver = 2000, rewardHonor = 60 },
+                    new CityMilestoneDto { milestoneId = "ms_prosperity_3", title = "三阶仙城", description = "城池繁荣度晋升至 Lv.3 以上", completed = false, rewardSilver = 2500, rewardHonor = 80 },
+                },
                 stats = new CityStatsDto
                 {
                     treasury = 50000,

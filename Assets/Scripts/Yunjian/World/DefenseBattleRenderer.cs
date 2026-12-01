@@ -187,11 +187,29 @@ namespace Yunjian.World
                 lr.SetPosition(1, p1);
                 Color col = fx.kind == "water" ? new Color(0.32f, 0.85f, 1f, 0.92f)
                     : (fx.kind == "fire" ? new Color(1f, 0.42f, 0.14f, 0.95f)
+                    : (fx.kind == "combo_shock" ? new Color(0.45f, 0.98f, 1f, 1f)
+                    : (fx.kind == "combo_scorch" ? new Color(1f, 0.62f, 0.12f, 1f)
                     : (fx.kind == "repair" || fx.kind == "shield" ? new Color(0.35f, 0.96f, 0.62f, 0.95f)
-                    : new Color(1f, 0.92f, 0.32f, 0.95f)));
+                    : new Color(1f, 0.92f, 0.32f, 0.95f)))));
+                lr.startWidth = (fx.kind == "combo_shock" || fx.kind == "combo_scorch") ? 0.18f : 0.11f;
+                lr.endWidth = (fx.kind == "combo_shock" || fx.kind == "combo_scorch") ? 0.09f : 0.05f;
                 lr.startColor = col;
                 lr.endColor = col;
                 lr.enabled = true;
+
+                // 实机打击音效与世界飘字（水雷感电/水火灼烧/抢修回血）
+                if (YunjianAudioAndFeedback.Instance != null)
+                {
+                    YunjianAudioAndFeedback.Instance.PlayBattleEffectSfx(fx.kind);
+                    if (fx.kind == "combo_shock")
+                        YunjianAudioAndFeedback.Instance.SpawnWorldFloatText(p1, $"感电 -{fx.damage}", new Color(0.55f, 1f, 1f, 1f), 0.95f, 0.13f);
+                    else if (fx.kind == "combo_scorch")
+                        YunjianAudioAndFeedback.Instance.SpawnWorldFloatText(p1, $"灼烧 -{fx.damage}", new Color(1f, 0.65f, 0.18f, 1f), 0.95f, 0.13f);
+                    else if (fx.kind == "repair" && fx.damage > 0)
+                        YunjianAudioAndFeedback.Instance.SpawnWorldFloatText(p1, $"+{fx.damage} 城防", new Color(0.35f, 1f, 0.65f, 1f), 1.0f, 0.12f);
+                    else if (fx.damage >= 45 && i < 3)
+                        YunjianAudioAndFeedback.Instance.SpawnWorldFloatText(p1, $"-{fx.damage}", new Color(1f, 0.94f, 0.55f, 0.95f), 0.65f, 0.10f);
+                }
             }
         }
 

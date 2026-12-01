@@ -81,5 +81,22 @@ mergeInto(LibraryManager.library, {
       }
     } catch (e) {}
     return 0.0;
+  },
+
+  YunjianPlatform_HasVoluntaryRewardedAd: function () {
+    // 严格仅检测纯自愿激励视频 API，绝不接入任何强制插屏广告接口
+    try {
+      if (typeof wx !== 'undefined' && typeof wx.createRewardedVideoAd === 'function') return 1;
+      if (typeof tt !== 'undefined' && typeof tt.createRewardedVideoAd === 'function') return 1;
+      if (typeof ks !== 'undefined' && typeof ks.createRewardedVideoAd === 'function') return 1;
+      if (typeof qq !== 'undefined' && typeof qq.createRewardedVideoAd === 'function') return 1;
+      if (typeof bl !== 'undefined' && typeof bl.createRewardedVideoAd === 'function') return 1;
+      if (typeof qg !== 'undefined' && typeof qg.createRewardedVideoAd === 'function') return 1;
+      if (typeof window !== 'undefined') {
+        if (window.PokiSDK && typeof window.PokiSDK.rewardedBreak === 'function') return 1;
+        if (window.CrazyGames && window.CrazyGames.SDK && window.CrazyGames.SDK.ad) return 1;
+      }
+    } catch (e) {}
+    return 0;
   }
 });

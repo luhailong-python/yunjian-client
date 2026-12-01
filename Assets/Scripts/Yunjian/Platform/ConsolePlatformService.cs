@@ -16,6 +16,7 @@ namespace Yunjian.Platform
         public bool SupportsTouch => false;
         public bool SupportsGamepad => true;
         public PlatformAssetDeliveryConfig AssetConfig { get; private set; }
+        public PlatformMonetizationPolicy Monetization { get; private set; }
 
         public void Initialize()
         {
@@ -43,6 +44,17 @@ namespace Yunjian.Platform
                 maxInitialPackageMb = 1024,
                 remoteCdnBaseUrl = ""
             };
+            Monetization = new PlatformMonetizationPolicy
+            {
+                model = MonetizationModel.BuyToPlayPlusDlc,
+                allowsVoluntaryRewardedAd = false,
+                allowsForcedInterstitialAd = false,
+                supportsAdFreeForeverCard = false,
+                supportsDlcExpansion = true,
+                supportsCosmeticDirectPurchase = true,
+                zeroPayToWin = true,
+                summaryZh = "主机端良心策略：买断制本体 + 内容/节气扩展包 DLC（0 广告、0 数值内购）"
+            };
         }
 
         public void RequestAuthTicket(Action<PlatformAuthTicket> callback)
@@ -59,6 +71,9 @@ namespace Yunjian.Platform
         }
 
         public bool InviteFriendToCity(string cityId, string cityName) => true;
+        public bool ShareBattleInviteCode(string inviteCode, string cityName, string modeZh) => true;
+        public void ShowVoluntaryRewardedAd(string placement, bool hasAdFreeCard, Action<bool, string> callback) => callback?.Invoke(true, "主机买断端零广告直接发放");
+        public void RequestStorePurchase(string skuId, Action<bool, string> callback) => callback?.Invoke(true, $"[{DisplayNameZh}] DLC 商店预留接口就绪");
         public void UnlockAchievement(string achievementId) => SavePreference("ach_" + achievementId, "1");
         public void SavePreference(string key, string value) { PlayerPrefs.SetString("yj_" + key, value ?? ""); PlayerPrefs.Save(); }
         public string LoadPreference(string key, string defaultValue = "") => PlayerPrefs.GetString("yj_" + key, defaultValue);

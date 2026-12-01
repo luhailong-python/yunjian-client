@@ -17,6 +17,7 @@ namespace Yunjian.Platform
         public bool SupportsTouch => false;
         public bool SupportsGamepad => true;
         public PlatformAssetDeliveryConfig AssetConfig { get; private set; }
+        public PlatformMonetizationPolicy Monetization { get; private set; }
 
         public void Initialize()
         {
@@ -27,6 +28,17 @@ namespace Yunjian.Platform
                 preferredArtTier = Channel == PlatformChannel.SteamDeck ? "medium" : "large",
                 maxInitialPackageMb = 1024,
                 remoteCdnBaseUrl = ""
+            };
+            Monetization = new PlatformMonetizationPolicy
+            {
+                model = MonetizationModel.BuyToPlayPlusDlc,
+                allowsVoluntaryRewardedAd = false,
+                allowsForcedInterstitialAd = false,
+                supportsAdFreeForeverCard = false,
+                supportsDlcExpansion = true,
+                supportsCosmeticDirectPurchase = true,
+                zeroPayToWin = true,
+                summaryZh = "PC/桌面端良心策略：低价买断本体 + 高性价比内容/节气外观 DLC（0 广告、0 数值付费）"
             };
         }
 
@@ -83,6 +95,25 @@ namespace Yunjian.Platform
             GUIUtility.systemCopyBuffer = shareText;
             Debug.Log($"[DesktopPlatform] Copied multiplayer invite link for city={cityId} channel={PlatformTag}");
             return true;
+        }
+
+        public bool ShareBattleInviteCode(string inviteCode, string cityName, string modeZh)
+        {
+            string shareText = $"【云间城记】邀请你加入「{cityName}」{modeZh}！输入邀请码：{inviteCode}";
+            GUIUtility.systemCopyBuffer = shareText;
+            return true;
+        }
+
+        public void ShowVoluntaryRewardedAd(string placement, bool hasAdFreeCard, Action<bool, string> callback)
+        {
+            // PC 买断端完全无广告，所有权益直接开放
+            callback?.Invoke(true, "PC 买断端零广告特权生效，已直接发放纯外观/重随权益");
+        }
+
+        public void RequestStorePurchase(string skuId, Action<bool, string> callback)
+        {
+            Debug.Log($"[DesktopPlatform] DLC/Cosmetic store hook ready for channel={PlatformTag} sku={skuId}");
+            callback?.Invoke(true, $"[{DisplayNameZh}] 渠道 DLC/外观直购预留回调成功（当前为开发核验模式）");
         }
 
         public void UnlockAchievement(string achievementId)
