@@ -54,10 +54,19 @@ namespace Yunjian.CameraControl
 
             float h = Input.GetAxisRaw("Horizontal");
             float v = Input.GetAxisRaw("Vertical");
-            if (Mathf.Abs(h) > 0.01f || Mathf.Abs(v) > 0.01f)
+            if (Mathf.Abs(h) > 0.12f || Mathf.Abs(v) > 0.12f)
             {
                 float scale = _cam.orthographicSize / 9.5f;
                 transform.position += new Vector3(h, v, 0f) * (keyPanSpeed * scale * Time.deltaTime);
+            }
+
+            // 键盘 Q/E 与手柄 LB/RB（Steam Deck / Switch / PS5 / Xbox）平滑缩放镜头
+            float zoomDelta = 0f;
+            if (Input.GetKey(KeyCode.Q) || Input.GetKey(KeyCode.JoystickButton4)) zoomDelta += 1f;
+            if (Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.JoystickButton5)) zoomDelta -= 1f;
+            if (Mathf.Abs(zoomDelta) > 0.01f)
+            {
+                _cam.orthographicSize = Mathf.Clamp(_cam.orthographicSize + zoomDelta * zoomSpeed * 2.2f * Time.deltaTime, minOrthoSize, maxOrthoSize);
             }
         }
 

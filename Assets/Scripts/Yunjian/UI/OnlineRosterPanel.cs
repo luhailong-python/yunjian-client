@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Yunjian.Core;
 using Yunjian.Network;
+using Yunjian.Platform;
 using Yunjian.World;
 
 namespace Yunjian.UI
@@ -131,7 +132,7 @@ namespace Yunjian.UI
             rtRt.anchoredPosition = new Vector2(16, -108);
             rtRt.sizeDelta = new Vector2(-90, 34);
 
-            var openBtn = TaoistUiFactory.CreateButton(panel.transform, "ToggleOpenBuild", "开放共建：开启", "button_primary", 18, () =>
+            var openBtn = TaoistUiFactory.CreateButton(panel.transform, "ToggleOpenBuild", "开放共建：开启", "button_primary", 16, () =>
             {
                 if (_net.IsOnline) _net.SendSetOpenBuild(!_state.OpenBuild);
                 else _permHintText.text = "离线预览默认可自由建造";
@@ -139,10 +140,25 @@ namespace Yunjian.UI
             _openBuildBtnText = openBtn.GetComponentInChildren<Text>();
             var obRt = openBtn.GetComponent<RectTransform>();
             obRt.anchorMin = new Vector2(0.50f, 1f);
-            obRt.anchorMax = new Vector2(1f, 1f);
+            obRt.anchorMax = new Vector2(0.80f, 1f);
             obRt.pivot = new Vector2(0f, 1f);
             obRt.anchoredPosition = new Vector2(16, -150);
-            obRt.sizeDelta = new Vector2(-90, 48);
+            obRt.sizeDelta = new Vector2(-22, 48);
+
+            var inviteBtn = TaoistUiFactory.CreateButton(panel.transform, "InviteFriendBtn", "邀请好友", "button_secondary", 16, () =>
+            {
+                bool ok = PlatformServiceLocator.Current.InviteFriendToCity(_state.CityId, _state.CityName);
+                _permHintText.text = ok
+                    ? $"已通过【{PlatformServiceLocator.Current.DisplayNameZh}】复制/拉起联机邀请（房间号：{_state.CityId}）"
+                    : $"房间号：{_state.CityId}，发送给好友即可加入联机";
+            });
+            inviteBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+            var invRt = inviteBtn.GetComponent<RectTransform>();
+            invRt.anchorMin = new Vector2(0.80f, 1f);
+            invRt.anchorMax = new Vector2(1f, 1f);
+            invRt.pivot = new Vector2(0f, 1f);
+            invRt.anchoredPosition = new Vector2(0, -150);
+            invRt.sizeDelta = new Vector2(-74, 48);
 
             var listBox = TaoistUiFactory.CreatePanel(panel.transform, "MemberListBox", "paper_tile", new Color(0.97f, 0.95f, 0.90f, 0.92f));
             var lbRt = listBox.rectTransform;

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
+using Yunjian.Platform;
 
 namespace Yunjian.Network
 {
@@ -66,15 +67,7 @@ namespace Yunjian.Network
 
         public static string DetectPlatformTag()
         {
-#if UNITY_WEBGL
-            return "webgl_wx";
-#elif UNITY_ANDROID
-            return "android";
-#elif UNITY_IOS
-            return "ios";
-#else
-            return "pc";
-#endif
+            return PlatformServiceLocator.Current.PlatformTag;
         }
 
         public void Login(string baseUrl, string account, string nickname, Action<LoginResponse> callback, string avatarId = "")

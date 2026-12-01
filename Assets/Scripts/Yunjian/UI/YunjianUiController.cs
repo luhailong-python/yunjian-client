@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using Yunjian.CameraControl;
 using Yunjian.Core;
 using Yunjian.Network;
+using Yunjian.Platform;
 using Yunjian.World;
 
 namespace Yunjian.UI
@@ -245,7 +246,7 @@ namespace Yunjian.UI
             var offlineBtn = TaoistUiFactory.CreateButton(left.transform, "OfflineBtn", "本地离线预览（立即验美术与地下管网）", "button_secondary", 20, OnClickOfflinePreview);
             SetAnchoredRow(offlineBtn.GetComponent<RectTransform>(), -356, 60);
 
-            _loginStatusText = TaoistUiFactory.CreateText(left.transform, "Status", $"平台：{YunjianNetClient.DetectPlatformTag()} · 就绪", 20, TaoistUiFactory.InkDark, TextAnchor.UpperLeft);
+            _loginStatusText = TaoistUiFactory.CreateText(left.transform, "Status", $"底座：{PlatformServiceLocator.Current.DisplayNameZh} ({YunjianNetClient.DetectPlatformTag()}) · 就绪", 19, TaoistUiFactory.InkDark, TextAnchor.UpperLeft);
             SetAnchoredRow(_loginStatusText.GetComponent<RectTransform>(), -428, 52);
 
             var right = new GameObject("RightCities", typeof(RectTransform));
@@ -353,10 +354,12 @@ namespace Yunjian.UI
             budgetBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
             AnchorTopBtn(budgetBtn.GetComponent<RectTransform>(), 0.752f, 0.828f);
 
-            var themeBtn = TaoistUiFactory.CreateButton(topBar.transform, "ThemeToggleBtn", "新春主题", "button_secondary", 16, () =>
+            var themeBtn = TaoistUiFactory.CreateButton(topBar.transform, "ThemeToggleBtn", TaoistUiFactory.SpringFestivalTheme ? "新春主题" : "经典主题", "button_secondary", 16, () =>
             {
-                TaoistUiFactory.SetSpringFestivalTheme(!TaoistUiFactory.SpringFestivalTheme);
-                if (_themeBtnText != null) _themeBtnText.text = TaoistUiFactory.SpringFestivalTheme ? "新春主题" : "经典主题";
+                bool next = !TaoistUiFactory.SpringFestivalTheme;
+                TaoistUiFactory.SetSpringFestivalTheme(next);
+                PlatformServiceLocator.Current.SavePreference("spring_theme", next ? "1" : "0");
+                if (_themeBtnText != null) _themeBtnText.text = next ? "新春主题" : "经典主题";
             });
             _themeBtnText = themeBtn.GetComponentInChildren<Text>();
             _themeBtnText.color = TaoistUiFactory.InkDark;

@@ -5,6 +5,7 @@ using UnityEngine.EventSystems;
 using Yunjian.CameraControl;
 using Yunjian.Core;
 using Yunjian.Network;
+using Yunjian.Platform;
 using Yunjian.UI;
 using Yunjian.World;
 
@@ -30,7 +31,13 @@ namespace Yunjian.Bootstrap
         private void Start()
         {
             Application.targetFrameRate = 60;
+            PlatformServiceLocator.Initialize();
+            string savedTheme = PlatformServiceLocator.Current.LoadPreference("spring_theme", "1");
+            TaoistUiFactory.SetSpringFestivalTheme(savedTheme != "0");
+
             EnsureEventSystem();
+            if (GetComponent<GamepadNavigationController>() == null)
+                gameObject.AddComponent<GamepadNavigationController>();
             ArtCatalog.Instance.Load();
 
             Camera cam = Camera.main;

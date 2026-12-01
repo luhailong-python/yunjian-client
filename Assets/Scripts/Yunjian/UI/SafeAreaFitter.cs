@@ -1,10 +1,11 @@
 using UnityEngine;
+using Yunjian.Platform;
 
 namespace Yunjian.UI
 {
     /// <summary>
-    /// Adjusts RectTransform anchors to Screen.safeArea for iOS notches, Android cutouts,
-    /// and WeChat MiniGame top capsule button compatibility.
+    /// 跨平台安全区适配器：统一融合 iOS 刘海屏、Android/鸿蒙折叠屏 Screen.safeArea、
+    /// 微信/抖音小游戏右上角胶囊区、Steam Deck 16:10 宽屏及主机 TV Overscan 安全区。
     /// </summary>
     [RequireComponent(typeof(RectTransform))]
     public class SafeAreaFitter : MonoBehaviour
@@ -36,6 +37,12 @@ namespace Yunjian.UI
             min.y /= Screen.height;
             max.x /= Screen.width;
             max.y /= Screen.height;
+
+            Rect platNorm = PlatformServiceLocator.Current.GetSafeAreaNormalized();
+            min.x = Mathf.Max(min.x, platNorm.xMin);
+            min.y = Mathf.Max(min.y, platNorm.yMin);
+            max.x = Mathf.Min(max.x, platNorm.xMax);
+            max.y = Mathf.Min(max.y, platNorm.yMax);
 
             _rect.anchorMin = min;
             _rect.anchorMax = max;
