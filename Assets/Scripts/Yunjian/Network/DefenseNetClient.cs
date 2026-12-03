@@ -27,6 +27,7 @@ namespace Yunjian.Network
 
         public event Action<BattleStateSnapshotDto> OnBattleState;
         public event Action<MatchResultEventDto> OnMatchResult;
+        public event Action<QuickEmotePayload> OnEmoteReceived;
         public event Action<string> OnBattleError;
         public event Action<string> OnStatusChanged;
 
@@ -90,7 +91,7 @@ namespace Yunjian.Network
             StartCoroutine(PostJson<CreateDefenseRoomRequest, CreateDefenseRoomResponse>("/api/v1/defense/rooms", req, cb));
         }
 
-        public void ConnectRoom(string roomId, string wsUrl, string team = "defender")
+        public void ConnectRoom(string roomId, string wsUrl, string team = "defender", string sharedThemeId = "")
         {
             IsOfflineSim = false;
             CurrentRoomId = roomId;
@@ -98,6 +99,8 @@ namespace Yunjian.Network
             string url = string.IsNullOrEmpty(wsUrl) ? BuildDefaultWsUrl(defenseBaseUrl) : wsUrl;
             string sep = url.Contains("?") ? "&" : "?";
             url = $"{url}{sep}token={UnityWebRequest.EscapeURL(_authToken ?? "")}&roomId={UnityWebRequest.EscapeURL(roomId)}&team={UnityWebRequest.EscapeURL(LocalTeam)}";
+            if (!string.IsNullOrEmpty(sharedThemeId))
+                url += $"&sharedTheme={UnityWebRequest.EscapeURL(sharedThemeId)}";
             OnStatusChanged?.Invoke($"正在接入独立战服房间 {roomId}...");
             _transport.Connect(url);
         }
@@ -203,9 +206,55 @@ namespace Yunjian.Network
             }
         }
 
+        public void SendSkipBlessing()
+        {
+            if (IsOnline)
+            {
+                SendEnvelope("skip_blessing", new ChooseBlessingPayload { blessingId = "" });
+                return;
+            }
+            if (IsOfflineSim && LastState != null && LastState.pendingBlessings.Count > 0)
+            {
+                LastState.pendingBlessings.Clear();
+                if (LastState.players.Count > 0)
+                    LastState.players[0].spirit = Mathf.Min(400, LastState.players[0].spirit + 35);
+                LastState.currentWave++;
+                EnqueueOfflineWave(LastState.currentWave);
+                OnBattleState?.Invoke(LastState);
+            }
+        }
+
+        public void SendQuickEmote(string emoteId)
+        {
+            if (IsOnline)
+            {
+                SendEnvelope("send_emote", new QuickEmotePayload { emoteId = emoteId });
+                return;
+            }
+            OnEmoteReceived?.Invoke(new QuickEmotePayload
+            {
+                senderId = LocalPlayerId,
+                senderName = LocalPlayerName,
+                avatarId = LocalAvatarId,
+                emoteId = emoteId,
+                label = emoteId == "thunder_water" ? "水雷联动，天劫退散！" : (emoteId == "cheer" ? "稳住阵脚，齐心守城！" : "招财进宝，岁岁长安！")
+            });
+        }
+
+        public void SendWithdrawEndless()
+        {
+            if (IsOnline)
+            {
+                SendEnvelope("withdraw_endless", new ChooseBlessingPayload { blessingId = "" });
+                return;
+            }
+            if (IsOfflineSim && LastState != null && LastState.mode == "endless_wave")
+                FinishOfflineMatch(true);
+        }
+
         // =================== 本地离线演示模式（未启动 defense_node 时也可完整演练） ===================
 
-        public void StartOfflineDemoBattle(string mode, string cityId, string cityName, List<FloatCoordDto> roadPath, string team = "defender")
+        public void StartOfflineDemoBattle(string mode, string cityId, string cityName, List<FloatCoordDto> roadPath, string team = "defender", string roomAffix = "normal")
         {
             _transport?.Close();
             IsOfflineSim = true;
@@ -222,16 +271,19 @@ namespace Yunjian.Network
                 roomId = CurrentRoomId,
                 inviteCode = "YJDEMO",
                 mode = mode,
+                roomAffix = roomAffix,
+                roomAffixLabel = roomAffix == "wealth_rain" ? "招财天降" : (roomAffix == "thunder_storm" ? "天雷劫域" : "风调雨顺"),
                 cityId = cityId,
                 cityName = cityName,
                 sharedThemeId = "theme_spring_festival",
+                sharedThemeBy = LocalPlayerName,
                 status = "running",
                 currentWave = 1,
-                maxWaves = mode == "pvp_duel" ? 1 : 3,
-                remainingSeconds = mode == "pvp_duel" ? 60 : 120,
+                maxWaves = mode == "pvp_duel" ? 1 : (mode == "endless_wave" ? 99 : 3),
+                remainingSeconds = mode == "pvp_duel" ? 60 : (mode == "endless_wave" ? 600 : 120),
                 cityHp = 260,
                 maxCityHp = 260,
-                blessingRerollsLeft = mode == "pvp_duel" ? 0 : 1,
+                blessingRerollsLeft = mode == "pvp_duel" ? 0 : (mode == "endless_wave" ? 2 : 1),
                 synergySummary = mode == "pvp_duel"
                     ? new List<string> { "演武公平归一化：攻防数值完全平衡" }
                     : new List<string> { "城池电厂：雷塔攻速+14%", "城池水脉：寒水减速+14%", "市政地标：开局灵力+24" },
@@ -248,7 +300,7 @@ namespace Yunjian.Network
                     new DefensePlayerDto { playerId = "ai_partner", nickname = mode == "pvp_duel" ? "演武对手·张角" : "联防队友·赵云", avatarId = mode == "pvp_duel" ? "avatar_08" : "avatar_07", team = mode == "pvp_duel" ? (LocalTeam == "defender" ? "attacker" : "defender") : "defender", spirit = 150, isCommander = false }
                 }
             };
-            if (mode == "coop_wave")
+            if (mode == "coop_wave" || mode == "endless_wave")
             {
                 EnqueueOfflineWave(1);
             }
@@ -423,7 +475,7 @@ namespace Yunjian.Network
                     _offlineSpawns.Enqueue("imp");
                     _offlineSpawns.Enqueue("golem");
                 }
-                if (LastState.mode == "coop_wave" && _offlineSpawns.Count == 0 && LastState.enemies.Count == 0)
+                if ((LastState.mode == "coop_wave" || LastState.mode == "endless_wave") && _offlineSpawns.Count == 0 && LastState.enemies.Count == 0)
                 {
                     if (LastState.currentWave >= LastState.maxWaves) { FinishOfflineMatch(true); return; }
                     if (LastState.pendingBlessings.Count == 0)
@@ -509,6 +561,10 @@ namespace Yunjian.Network
                 case "match_result":
                     var res = JsonUtility.FromJson<MatchResultEventDto>(env.payloadJson);
                     if (res != null) OnMatchResult?.Invoke(res);
+                    break;
+                case "emote_broadcast":
+                    var em = JsonUtility.FromJson<QuickEmotePayload>(env.payloadJson);
+                    if (em != null) OnEmoteReceived?.Invoke(em);
                     break;
                 case "error":
                     var err = JsonUtility.FromJson<ErrorPayload>(env.payloadJson);

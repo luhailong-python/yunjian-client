@@ -239,20 +239,30 @@ namespace Yunjian.UI
 
                 var it = item;
                 bool owned = prof.ownedItems.Contains(it.itemId);
-                bool equipped = it.itemId == prof.equippedTheme || it.itemId == prof.equippedTowerSkin || it.itemId == prof.equippedFrame || it.itemId == prof.equippedTitle || it.itemId == prof.equippedBanner;
+                bool equipped = it.itemId == prof.equippedTheme || it.itemId == prof.equippedTowerSkin || it.itemId == prof.equippedFrame || it.itemId == prof.equippedTitle || it.itemId == prof.equippedBanner || it.itemId == prof.equippedMvpAction || it.itemId == prof.equippedChatBubble || it.itemId == prof.equippedEmotePack;
                 var row = TaoistUiFactory.CreatePanel(_contentRoot, "Cat_" + it.itemId, owned ? "list_card_selected" : "list_row_normal", TaoistUiFactory.PaperFallback);
                 row.gameObject.AddComponent<LayoutElement>().preferredHeight = 52;
 
-                string priceHint = owned ? "已拥有" : (it.cosmeticCoinsCost > 0 ? $"纪念币 {it.cosmeticCoinsCost} 或 ¥{it.priceCny}" : $"明码直购 ¥{it.priceCny}");
-                var txt = TaoistUiFactory.CreateText(row.transform, "Desc", $"[{it.name}] {it.description} ({priceHint} · 0数值)", 14, TaoistUiFactory.InkDark, TextAnchor.MiddleLeft);
-                TaoistUiFactory.Stretch(txt.rectTransform, 14, 0, -210, 0);
+                string discountTag = it.bundleDiscountPct > 0 ? $"省{it.bundleDiscountPct}% 原¥{it.originalPriceCny}→" : "";
+                string priceHint = owned ? "已拥有" : (it.cosmeticCoinsCost > 0 ? $"纪念币 {it.cosmeticCoinsCost} 或 ¥{it.priceCny}" : $"明码直购 {discountTag}¥{it.priceCny}");
+                var txt = TaoistUiFactory.CreateText(row.transform, "Desc", $"[{it.name}] {it.description} ({priceHint} · combat_bonus={it.combatBonus})", 14, TaoistUiFactory.InkDark, TextAnchor.MiddleLeft);
+                TaoistUiFactory.Stretch(txt.rectTransform, 14, 0, -290, 0);
 
                 string btnText = equipped ? "已装备" : (owned ? (IsEquippable(it.category) ? "装备" : "已生效") : (it.cosmeticCoinsCost > 0 ? "纪念币兑换" : "直购解锁"));
                 var btn = TaoistUiFactory.CreateButton(row.transform, "ActBtn", btnText, owned ? "button_secondary" : "button_primary", 14, () => OnClickCatalogItem(it, owned));
                 if (owned) btn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
                 var bRt = btn.GetComponent<RectTransform>();
                 bRt.anchorMin = new Vector2(1f, 0.14f); bRt.anchorMax = new Vector2(1f, 0.86f);
-                bRt.pivot = new Vector2(1f, 0.5f); bRt.anchoredPosition = new Vector2(-10, 0); bRt.sizeDelta = new Vector2(180, 0);
+                bRt.pivot = new Vector2(1f, 0.5f); bRt.anchoredPosition = new Vector2(-10, 0); bRt.sizeDelta = new Vector2(150, 0);
+
+                if (it.cosmeticCoinsCost > 0 || it.category == "bundle")
+                {
+                    var giftBtn = TaoistUiFactory.CreateButton(row.transform, "GiftBtn", "赠友", "button_secondary", 13, () => OnGiftCosmeticToFriend(it));
+                    giftBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+                    var gRt = giftBtn.GetComponent<RectTransform>();
+                    gRt.anchorMin = new Vector2(1f, 0.14f); gRt.anchorMax = new Vector2(1f, 0.86f);
+                    gRt.pivot = new Vector2(1f, 0.5f); gRt.anchoredPosition = new Vector2(-168, 0); gRt.sizeDelta = new Vector2(96, 0);
+                }
             }
         }
 
@@ -378,9 +388,44 @@ namespace Yunjian.UI
                 else if (category == "avatar_frame") p.equippedFrame = itemId;
                 else if (category == "title") p.equippedTitle = itemId;
                 else if (category == "banner") p.equippedBanner = itemId;
-                _feedbackText.text = $"[本地预览] 已装备纯外观：{itemId}";
+                else if (category == "mvp_action") p.equippedMvpAction = itemId;
+                else if (category == "chat_bubble") p.equippedChatBubble = itemId;
+                else if (category == "emote_pack") p.equippedEmotePack = itemId;
+                _feedbackText.text = $"[本地预览] 已装备纯外观：{itemId}（combat_bonus=0）";
                 YunjianAudioAndFeedback.Instance?.PlayCelebrate();
                 SelectTab(1);
+            }
+        }
+
+        private void OnGiftCosmeticToFriend(CosmeticCatalogItemDto it)
+        {
+            string targetId = "friend_ally";
+            string targetNick = "同城盟友";
+            if (_state != null && _state.OnlineRoster != null)
+            {
+                foreach (var op in _state.OnlineRoster)
+                {
+                    if (_net == null || op.playerId != _net.PlayerId)
+                    {
+                        targetId = op.playerId;
+                        targetNick = op.nickname;
+                        break;
+                    }
+                }
+            }
+            if (_net != null && _net.IsOnline)
+            {
+                _net.GiftCosmetic(targetId, targetNick, it.itemId, "新春开黑送你一套纯外观！", resp =>
+                {
+                    _feedbackText.text = resp != null && resp.ok ? resp.message : ("赠礼失败：" + (resp?.error ?? "网络异常"));
+                    if (resp != null && resp.ok) YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+                    RefreshFromServer();
+                });
+            }
+            else
+            {
+                _feedbackText.text = $"[本地预览] 已向好友【{targetNick}】赠送纯外观《{it.name}》（combat_bonus=0，游历经验+25）！";
+                YunjianAudioAndFeedback.Instance?.PlayCelebrate();
             }
         }
 
@@ -465,7 +510,7 @@ namespace Yunjian.UI
         }
 
         private static bool IsEquippable(string cat) =>
-            cat == "theme" || cat == "tower_skin" || cat == "avatar_frame" || cat == "title" || cat == "banner";
+            cat == "theme" || cat == "tower_skin" || cat == "avatar_frame" || cat == "title" || cat == "banner" || cat == "mvp_action" || cat == "chat_bubble" || cat == "emote_pack";
 
         private void EnsureOfflineFallbackCache()
         {
@@ -496,7 +541,8 @@ namespace Yunjian.UI
                     new CosmeticCatalogItemDto { itemId = "frame_spring_fortune", category = "avatar_frame", name = "招财纳福金框", description = "铜钱红绸流苏头像框", priceCny = 6, cosmeticCoinsCost = 120, zeroPayToWin = true, applicablePlatforms = "all" },
                     new CosmeticCatalogItemDto { itemId = "title_cloud_mayor", category = "title", name = "云间招财大执政称号", description = "大区繁荣榜与公屏专属称号", priceCny = 6, cosmeticCoinsCost = 100, zeroPayToWin = true, applicablePlatforms = "all" },
                     new CosmeticCatalogItemDto { itemId = "entitlement_ad_free_forever", category = "ad_free_card", name = "永久免广告特权卡", description = "买断后跳过全部纯自愿激励视频直领奖励", priceCny = 18, zeroPayToWin = true, applicablePlatforms = "minigame_mobile" },
-                    new CosmeticCatalogItemDto { itemId = "dlc_spring_fest_pack", category = "dlc_pack", name = "新春招财内容扩展包 DLC", description = "PC/主机一次性合集解锁主题+头像框+战旗+醒狮塔效", priceCny = 18, zeroPayToWin = true, applicablePlatforms = "pc_console" }
+                    new CosmeticCatalogItemDto { itemId = "bundle_spring_full", category = "bundle", name = "招财迎春全套组合包", description = "打包主题+金框+战旗+拱手MVP+祥云气泡+招财表情包", priceCny = 28, originalPriceCny = 44, bundleDiscountPct = 36, combatBonus = 0, zeroPayToWin = true, applicablePlatforms = "all", shareableInRoom = true },
+                    new CosmeticCatalogItemDto { itemId = "dlc_spring_fest_pack", category = "dlc_pack", name = "新春招财内容扩展包 DLC", description = "PC/主机一次性合集解锁主题+头像框+战旗+醒狮塔效", priceCny = 18, originalPriceCny = 38, bundleDiscountPct = 52, combatBonus = 0, zeroPayToWin = true, applicablePlatforms = "pc_console" }
                 },
                 journeyTiers = new List<JourneyTierDto>
                 {

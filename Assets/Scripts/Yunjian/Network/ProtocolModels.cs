@@ -278,11 +278,26 @@ namespace Yunjian.Network
         public string name;
         public string description;
         public int priceCny;
+        public int originalPriceCny;
+        public int bundleDiscountPct;
+        public List<string> bundleItemIds = new List<string>();
         public int cosmeticCoinsCost;
+        public int combatBonus; // 硬红线约束恒为 0
         public bool zeroPayToWin;
         public string applicablePlatforms;
         public bool shareableInRoom;
         public string previewAssetId;
+    }
+
+    [Serializable]
+    public class CosmeticGiftRecordDto
+    {
+        public string fromPlayerId;
+        public string fromNickname;
+        public string itemId;
+        public string itemName;
+        public string message;
+        public long sentAtUnix;
     }
 
     [Serializable]
@@ -304,12 +319,16 @@ namespace Yunjian.Network
         public string playerId;
         public string nickname;
         public int cosmeticCoins;
+        public int totalCombatBonus; // 硬约束恒为 0
         public List<string> ownedItems = new List<string>();
         public string equippedTheme;
         public string equippedTowerSkin;
         public string equippedFrame;
         public string equippedTitle;
         public string equippedBanner;
+        public string equippedMvpAction;
+        public string equippedChatBubble;
+        public string equippedEmotePack;
         public bool shareThemeInRoom;
         public bool adFreeForever;
         public bool journeyPassOwned;
@@ -317,8 +336,40 @@ namespace Yunjian.Network
         public int journeyLevel;
         public List<int> claimedFreeTiers = new List<int>();
         public List<int> claimedPassTiers = new List<int>();
+        public List<CosmeticGiftRecordDto> giftsReceived = new List<CosmeticGiftRecordDto>();
         public string themeTrialItemId;
         public long themeTrialUntilUnix;
+    }
+
+    [Serializable]
+    public class GiftCosmeticRequest
+    {
+        public string targetPlayerId;
+        public string targetNickname;
+        public string itemId;
+        public string message;
+    }
+
+    [Serializable]
+    public class GiftCosmeticResponse
+    {
+        public bool ok;
+        public string error;
+        public string itemId;
+        public string targetPlayerId;
+        public int combatBonus;
+        public string message;
+    }
+
+    [Serializable]
+    public class QuickEmotePayload
+    {
+        public string senderId;
+        public string senderName;
+        public string avatarId;
+        public string emoteId;
+        public string label;
+        public long sentAtUnix;
     }
 
     [Serializable]
@@ -659,7 +710,8 @@ namespace Yunjian.Network
     [Serializable]
     public class CreateDefenseRoomRequest
     {
-        public string mode; // coop_wave | pvp_duel
+        public string mode; // coop_wave | endless_wave | pvp_duel
+        public string roomAffix; // normal | wealth_rain | thunder_storm
         public string cityId;
         public string cityName;
         public int gridWidth;
@@ -677,11 +729,13 @@ namespace Yunjian.Network
         public string roomId;
         public string inviteCode;
         public string mode;
+        public string roomAffix;
         public string cityId;
         public string cityName;
         public string hostPlayerId;
         public string hostName;
         public string sharedThemeId;
+        public string sharedThemeBy;
         public string status;
         public int currentWave;
         public int maxWaves;
@@ -762,9 +816,12 @@ namespace Yunjian.Network
         public string roomId;
         public string inviteCode;
         public string mode;
+        public string roomAffix;
+        public string roomAffixLabel;
         public string cityId;
         public string cityName;
         public string sharedThemeId;
+        public string sharedThemeBy;
         public string status;
         public int currentWave;
         public int maxWaves;

@@ -39,6 +39,7 @@ namespace Yunjian.Network
         public event Action<RosterUpdatedPayload> OnRosterUpdated;
         public event Action<CursorMovePayload> OnCursorMoved;
         public event Action<ChatPayload> OnChatReceived;
+        public event Action<QuickEmotePayload> OnEmoteReceived;
         public event Action<string> OnStatusChanged;
         public event Action<string> OnServerError;
 
@@ -166,6 +167,12 @@ namespace Yunjian.Network
                 new VoluntaryRewardedAdRequest { placement = placement, targetItemId = targetItemId }, callback));
         }
 
+        public void GiftCosmetic(string targetPlayerId, string targetNickname, string itemId, string message, Action<GiftCosmeticResponse> callback)
+        {
+            StartCoroutine(PostJson<GiftCosmeticRequest, GiftCosmeticResponse>("/api/v1/profile/gift",
+                new GiftCosmeticRequest { targetPlayerId = targetPlayerId, targetNickname = targetNickname, itemId = itemId, message = message }, callback));
+        }
+
         public void ListCities(Action<ListCitiesResponse> callback)
         {
             StartCoroutine(GetJson<ListCitiesResponse>("/api/v1/cities", callback));
@@ -238,6 +245,9 @@ namespace Yunjian.Network
             if (string.IsNullOrWhiteSpace(text)) return false;
             return SendEnvelope("chat_send", new ChatPayload { text = text.Trim() });
         }
+
+        public bool SendQuickEmote(string emoteId) =>
+            SendEnvelope("send_emote", new QuickEmotePayload { emoteId = emoteId });
 
         public bool SendSetMemberRole(string targetPlayerId, string role) =>
             SendEnvelope("set_member_role", new SetMemberRolePayload { targetPlayerId = targetPlayerId, role = role });
@@ -356,6 +366,10 @@ namespace Yunjian.Network
                 case "chat_broadcast":
                     var c = JsonUtility.FromJson<ChatPayload>(env.payloadJson);
                     if (c != null) OnChatReceived?.Invoke(c);
+                    break;
+                case "emote_broadcast":
+                    var em = JsonUtility.FromJson<QuickEmotePayload>(env.payloadJson);
+                    if (em != null) OnEmoteReceived?.Invoke(em);
                     break;
                 case "error":
                     var err = JsonUtility.FromJson<ErrorPayload>(env.payloadJson);

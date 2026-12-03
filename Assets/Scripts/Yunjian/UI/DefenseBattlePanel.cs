@@ -31,6 +31,10 @@ namespace Yunjian.UI
         private InputField _inviteCodeInput;
         private Transform _roomListRoot;
         private Text _lobbyStatusText;
+        private Text _affixBtnText;
+        private int _selectedAffixIdx;
+        private static readonly string[] AffixIds = { "normal", "wealth_rain", "thunder_storm" };
+        private static readonly string[] AffixLabels = { "房间词缀：风调雨顺（标准）", "房间词缀：招财天降（灵力+20%/银+25%）", "房间词缀：天雷劫域（感电+25%/敌速+15%）" };
 
         private GameObject _battleHudRoot;
         private Text _waveTitleText;
@@ -39,6 +43,7 @@ namespace Yunjian.UI
         private Text _spiritText;
         private Text _battleHintText;
         private Text _inviteBadgeText;
+        private GameObject _withdrawEndlessBtnGo;
         private Transform _teamRosterRoot;
         private GameObject _defenderBarRoot;
         private GameObject _attackerBarRoot;
@@ -75,6 +80,12 @@ namespace Yunjian.UI
 
             _defNet.OnBattleState += HandleBattleState;
             _defNet.OnMatchResult += HandleMatchResult;
+            _defNet.OnEmoteReceived += em =>
+            {
+                if (_battleHintText != null && em != null)
+                    _battleHintText.text = $"[快捷表情] {em.senderName}：{em.label}";
+                YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+            };
             _defNet.OnBattleError += err => { if (_battleHintText != null) _battleHintText.text = "[提示] " + err; };
             _defNet.OnStatusChanged += msg => { if (_lobbyStatusText != null) _lobbyStatusText.text = msg; };
 
@@ -124,22 +135,34 @@ namespace Yunjian.UI
             _defenseUrlInput = TaoistUiFactory.CreateInputField(left.transform, "DefUrl", "http://127.0.0.1:18081", _defNet.defenseBaseUrl, 18);
             SetRow(_defenseUrlInput.GetComponent<RectTransform>(), -34, 48);
 
-            var coopBtn = TaoistUiFactory.CreateButton(left.transform, "CreateCoop", "创建联机【协同守城·天劫妖潮】", "button_primary", 18, () => LaunchOnlineBattle("coop_wave", _cityState.CityId, _cityState.CityName, "defender"));
-            SetRow(coopBtn.GetComponent<RectTransform>(), -98, 56);
+            var coopBtn = TaoistUiFactory.CreateButton(left.transform, "CreateCoop", "创建联机【协同守城·5波妖潮】", "button_primary", 17, () => LaunchOnlineBattle("coop_wave", _cityState.CityId, _cityState.CityName, "defender"));
+            SetRow(coopBtn.GetComponent<RectTransform>(), -92, 48);
 
-            var pvpDefBtn = TaoistUiFactory.CreateButton(left.transform, "CreatePvp", "创建联机【PvP 城主攻防演武】", "button_primary", 18, () => LaunchOnlineBattle("pvp_duel", _cityState.CityId, _cityState.CityName, "defender"));
-            SetRow(pvpDefBtn.GetComponent<RectTransform>(), -166, 56);
+            var endlessBtn = TaoistUiFactory.CreateButton(left.transform, "CreateEndless", "创建联机【无尽妖潮·随时撤离领奖】", "button_primary", 17, () => LaunchOnlineBattle("endless_wave", _cityState.CityId, _cityState.CityName, "defender"));
+            SetRow(endlessBtn.GetComponent<RectTransform>(), -148, 48);
 
-            var offCoopBtn = TaoistUiFactory.CreateButton(left.transform, "OfflineCoop", "本地即开演练：协同守城（无服直玩）", "button_secondary", 16, () => StartOfflineBattle("coop_wave", "defender"));
+            var pvpDefBtn = TaoistUiFactory.CreateButton(left.transform, "CreatePvp", "创建联机【PvP 城主攻防演武·公平】", "button_primary", 17, () => LaunchOnlineBattle("pvp_duel", _cityState.CityId, _cityState.CityName, "defender"));
+            SetRow(pvpDefBtn.GetComponent<RectTransform>(), -204, 48);
+
+            var affixBtn = TaoistUiFactory.CreateButton(left.transform, "AffixCycleBtn", AffixLabels[0], "button_secondary", 15, OnCycleAffix);
+            _affixBtnText = affixBtn.GetComponentInChildren<Text>();
+            _affixBtnText.color = TaoistUiFactory.InkDark;
+            SetRow(affixBtn.GetComponent<RectTransform>(), -260, 42);
+
+            var offCoopBtn = TaoistUiFactory.CreateButton(left.transform, "OfflineCoop", "本地直玩：协同/无尽演练", "button_secondary", 15, () => StartOfflineBattle("endless_wave", "defender"));
             offCoopBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
-            SetRow(offCoopBtn.GetComponent<RectTransform>(), -238, 48);
+            var ocRt = offCoopBtn.GetComponent<RectTransform>();
+            ocRt.anchorMin = new Vector2(0f, 1f); ocRt.anchorMax = new Vector2(0.49f, 1f);
+            ocRt.pivot = new Vector2(0f, 1f); ocRt.anchoredPosition = new Vector2(0, -310); ocRt.sizeDelta = new Vector2(0, 44);
 
-            var offPvpAtkBtn = TaoistUiFactory.CreateButton(left.transform, "OfflinePvpAtk", "本地即开演练：PvP 攻城派妖体验", "button_secondary", 16, () => StartOfflineBattle("pvp_duel", "attacker"));
+            var offPvpAtkBtn = TaoistUiFactory.CreateButton(left.transform, "OfflinePvpAtk", "本地直玩：PvP攻城派妖", "button_secondary", 15, () => StartOfflineBattle("pvp_duel", "attacker"));
             offPvpAtkBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
-            SetRow(offPvpAtkBtn.GetComponent<RectTransform>(), -296, 48);
+            var opRt = offPvpAtkBtn.GetComponent<RectTransform>();
+            opRt.anchorMin = new Vector2(0.51f, 1f); opRt.anchorMax = new Vector2(1f, 1f);
+            opRt.pivot = new Vector2(0f, 1f); opRt.anchoredPosition = new Vector2(0, -310); opRt.sizeDelta = new Vector2(0, 44);
 
-            _lobbyStatusText = TaoistUiFactory.CreateText(left.transform, "LobbyStatus", "你的城池电网/水网覆盖率会自动转化为城防耐久与灵力加成。", 16, TaoistUiFactory.JadeAccent, TextAnchor.UpperLeft);
-            SetRow(_lobbyStatusText.rectTransform, -356, 86);
+            _lobbyStatusText = TaoistUiFactory.CreateText(left.transform, "LobbyStatus", "你的城池电网/水网覆盖率会自动转化为城防耐久与灵力加成。", 15, TaoistUiFactory.JadeAccent, TextAnchor.UpperLeft);
+            SetRow(_lobbyStatusText.rectTransform, -362, 84);
 
             // 右侧：战服在线房间列表
             var right = new GameObject("RightRooms", typeof(RectTransform));
@@ -256,6 +279,19 @@ namespace Yunjian.UI
             scRt.pivot = new Vector2(1f, 1f);
             scRt.anchoredPosition = new Vector2(-18, -78);
             scRt.sizeDelta = new Vector2(198, 42);
+
+            var emoteBtn = TaoistUiFactory.CreateButton(_battleHudRoot.transform, "BattleEmoteBtn", "发道家表情：招财大吉", "button_secondary", 14, () => _defNet.SendQuickEmote("thunder_water"));
+            emoteBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+            var emRt = emoteBtn.GetComponent<RectTransform>();
+            emRt.anchorMin = new Vector2(1f, 1f); emRt.anchorMax = new Vector2(1f, 1f);
+            emRt.pivot = new Vector2(1f, 1f); emRt.anchoredPosition = new Vector2(-18, -126); emRt.sizeDelta = new Vector2(198, 38);
+
+            var withdrawBtn = TaoistUiFactory.CreateButton(_battleHudRoot.transform, "WithdrawEndlessBtn", "无尽见好就收（领奖撤离）", "button_primary", 14, () => _defNet.SendWithdrawEndless());
+            _withdrawEndlessBtnGo = withdrawBtn.gameObject;
+            var wdRt = withdrawBtn.GetComponent<RectTransform>();
+            wdRt.anchorMin = new Vector2(1f, 1f); wdRt.anchorMax = new Vector2(1f, 1f);
+            wdRt.pivot = new Vector2(1f, 1f); wdRt.anchoredPosition = new Vector2(-18, -170); wdRt.sizeDelta = new Vector2(198, 40);
+            _withdrawEndlessBtnGo.SetActive(false);
 
             // 底部战术操作栏（春节主题使用 spring_bottom_bar）
             var bottomBar = TaoistUiFactory.CreateThemedPanel(_battleHudRoot.transform, "DefenseBottomBar", "paper_tile", "spring_bottom_bar", TaoistUiFactory.PaperFallback);
@@ -430,14 +466,29 @@ namespace Yunjian.UI
             hlg.childForceExpandHeight = true;
             _blessingOptionsRoot = row.transform;
 
-            _rerollBlessingBtn = TaoistUiFactory.CreateButton(panel.transform, "RerollBtn", "重随祝福（剩余1次 · 纯自愿/免广告卡直通）", "button_secondary", 16, OnClickRerollBlessing);
+            _rerollBlessingBtn = TaoistUiFactory.CreateButton(panel.transform, "RerollBtn", "重随祝福（剩余1次 · 纯自愿/免广告卡直通）", "button_secondary", 15, OnClickRerollBlessing);
             _rerollBlessingText = _rerollBlessingBtn.GetComponentInChildren<Text>();
             _rerollBlessingText.color = TaoistUiFactory.InkDark;
             var rRt = _rerollBlessingBtn.GetComponent<RectTransform>();
             rRt.anchorMin = new Vector2(0.5f, 0f); rRt.anchorMax = new Vector2(0.5f, 0f);
-            rRt.pivot = new Vector2(0.5f, 0f); rRt.anchoredPosition = new Vector2(0, 44); rRt.sizeDelta = new Vector2(460, 50);
+            rRt.pivot = new Vector2(0.5f, 0f); rRt.anchoredPosition = new Vector2(-150, 44); rRt.sizeDelta = new Vector2(400, 48);
+
+            var skipBtn = TaoistUiFactory.CreateButton(panel.transform, "SkipBlessingBtn", "跳过换 +35 灵力", "button_primary", 15, () =>
+            {
+                YunjianAudioAndFeedback.Instance?.PlayBuildClick();
+                _defNet.SendSkipBlessing();
+            });
+            var skRt = skipBtn.GetComponent<RectTransform>();
+            skRt.anchorMin = new Vector2(0.5f, 0f); skRt.anchorMax = new Vector2(0.5f, 0f);
+            skRt.pivot = new Vector2(0.5f, 0f); skRt.anchoredPosition = new Vector2(210, 44); skRt.sizeDelta = new Vector2(260, 48);
 
             _blessingModal.SetActive(false);
+        }
+
+        private void OnCycleAffix()
+        {
+            _selectedAffixIdx = (_selectedAffixIdx + 1) % AffixIds.Length;
+            if (_affixBtnText != null) _affixBtnText.text = AffixLabels[_selectedAffixIdx];
         }
 
         private void OnJoinByInviteCode()
@@ -577,6 +628,7 @@ namespace Yunjian.UI
             var req = new CreateDefenseRoomRequest
             {
                 mode = mode,
+                roomAffix = AffixIds[_selectedAffixIdx],
                 cityId = cityId,
                 cityName = cityName,
                 gridWidth = _cityState.Width,
@@ -599,7 +651,7 @@ namespace Yunjian.UI
                 if (resp != null && resp.ok && resp.room != null)
                 {
                     EnterBattleHud();
-                    _defNet.ConnectRoom(resp.room.roomId, resp.wsUrl, team);
+                    _defNet.ConnectRoom(resp.room.roomId, resp.wsUrl, team, sharedTheme);
                 }
                 else
                 {
@@ -613,14 +665,17 @@ namespace Yunjian.UI
         {
             SyncIdentity();
             EnterBattleHud();
-            _defNet.ConnectRoom(roomId, "", team);
+            string sharedTheme = (_fairCommerce == null || _fairCommerce.ShareThemeInRoom)
+                ? (_fairCommerce != null ? _fairCommerce.EquippedThemeId : (TaoistUiFactory.SpringFestivalTheme ? "theme_spring_festival" : ""))
+                : "";
+            _defNet.ConnectRoom(roomId, "", team, sharedTheme);
         }
 
         private void StartOfflineBattle(string mode, string team)
         {
             SyncIdentity();
             EnterBattleHud();
-            _defNet.StartOfflineDemoBattle(mode, _cityState.CityId, _cityState.CityName, _cityState.BuildDefenseRoadPath(), team);
+            _defNet.StartOfflineDemoBattle(mode, _cityState.CityId, _cityState.CityName, _cityState.BuildDefenseRoadPath(), team, AffixIds[_selectedAffixIdx]);
         }
 
         private void EnterBattleHud()
@@ -647,10 +702,14 @@ namespace Yunjian.UI
             if (st == null || !IsBattleActive) return;
             _battleRenderer.ApplyBattleState(st);
 
-            string modeZh = st.mode == "pvp_duel" ? "城主攻防演武" : $"妖潮第 {st.currentWave}/{st.maxWaves} 波";
+            string modeZh = st.mode == "pvp_duel" ? "城主攻防演武" : (st.mode == "endless_wave" ? $"无尽妖潮第 {st.currentWave} 波" : $"妖潮第 {st.currentWave}/{st.maxWaves} 波");
             string buff = (st.shieldSeconds > 0 ? $" [结界{st.shieldSeconds}s]" : "") + (st.reinforceSeconds > 0 ? $" [驰援{st.reinforceSeconds}s]" : "");
             string comboStr = st.comboCount > 0 ? $" · 元素联动 {st.comboCount}" : "";
-            _waveTitleText.text = $"{modeZh} · 剩余 {st.remainingSeconds}秒 · 击杀 {st.totalKills}{comboStr}{buff}";
+            string affixTag = !string.IsNullOrEmpty(st.roomAffix) && st.roomAffix != "normal" ? $" [{st.roomAffix}]" : "";
+            _waveTitleText.text = $"{modeZh}{affixTag} · 剩余 {st.remainingSeconds}秒 · 击杀 {st.totalKills}{comboStr}{buff}";
+
+            if (_withdrawEndlessBtnGo != null)
+                _withdrawEndlessBtnGo.SetActive(st.mode == "endless_wave" && st.status == "running");
 
             if (_inviteBadgeText != null && !string.IsNullOrEmpty(st.inviteCode))
                 _inviteBadgeText.text = $"邀请码：{st.inviteCode}（点分享）";
@@ -693,7 +752,8 @@ namespace Yunjian.UI
                     AddRosterChip(p);
                 }
             }
-            string themeTag = st.sharedThemeId == "theme_spring_festival" ? " · 房主共享[招财迎春]" : "";
+            string themeSharer = string.IsNullOrEmpty(st.sharedThemeBy) ? "全队" : st.sharedThemeBy;
+            string themeTag = st.sharedThemeId == "theme_spring_festival" ? $" · [{themeSharer}]共享新春氛围" : "";
             _spiritText.text = (isAttacker ? $"当前攻城妖力：{mySpirit}" : $"当前护城灵力：{mySpirit}") + themeTag;
         }
 

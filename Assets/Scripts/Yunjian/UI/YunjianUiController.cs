@@ -151,6 +151,11 @@ namespace Yunjian.UI
             _net.OnServerError += msg => AppendChat($"[系统提示] {msg}");
             _net.OnPresenceChanged += p => AppendChat($"[城池动态] {p.playerName} {(p.action == "joined" ? "进入" : "离开")}了城池（在线 {p.onlinePlayers} 人）");
             _net.OnChatReceived += c => AppendChat($"{c.senderName}：{c.text}");
+            _net.OnEmoteReceived += em =>
+            {
+                if (em != null) AppendChat($"[道家表情] {em.senderName}：{em.label}");
+                YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+            };
             _net.OnNewsEvent += ev => { _mapState.RecordNews(ev); _newsPopup.Show(ev); AppendChat($"[云间早报] {ev.headline}"); };
             _renderer.OnBattleTileClicked += cell => _defensePanel?.HandleBattleTileClick(cell);
             _renderer.OnUndergroundViewChanged += ug =>
@@ -390,10 +395,24 @@ namespace Yunjian.UI
             _chatInput = TaoistUiFactory.CreateInputField(chatPanel.transform, "ChatInput", "输入联机消息...", "", 17);
             var ciRt = _chatInput.GetComponent<RectTransform>();
             ciRt.anchorMin = new Vector2(0f, 0f);
-            ciRt.anchorMax = new Vector2(0.74f, 0f);
+            ciRt.anchorMax = new Vector2(0.58f, 0f);
             ciRt.pivot = new Vector2(0f, 0f);
             ciRt.anchoredPosition = new Vector2(26, 20);
             ciRt.sizeDelta = new Vector2(-26, 40);
+
+            var emoteBtn = TaoistUiFactory.CreateButton(chatPanel.transform, "EmoteChatBtn", "招财礼", "button_secondary", 15, () =>
+            {
+                if (_net.IsOnline) _net.SendQuickEmote("fortune");
+                else AppendChat("[道家表情] 本地城主：招财进宝，岁岁长安！");
+                YunjianAudioAndFeedback.Instance?.PlayCelebrate();
+            });
+            emoteBtn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
+            var ebRt = emoteBtn.GetComponent<RectTransform>();
+            ebRt.anchorMin = new Vector2(0.59f, 0f);
+            ebRt.anchorMax = new Vector2(0.77f, 0f);
+            ebRt.pivot = new Vector2(0f, 0f);
+            ebRt.anchoredPosition = new Vector2(0, 20);
+            ebRt.sizeDelta = new Vector2(-4, 40);
 
             var sendBtn = TaoistUiFactory.CreateButton(chatPanel.transform, "SendChatBtn", "发送", "button_primary", 17, () =>
             {
@@ -405,7 +424,7 @@ namespace Yunjian.UI
                 }
             });
             var sbRt = sendBtn.GetComponent<RectTransform>();
-            sbRt.anchorMin = new Vector2(0.75f, 0f);
+            sbRt.anchorMin = new Vector2(0.78f, 0f);
             sbRt.anchorMax = new Vector2(1f, 0f);
             sbRt.pivot = new Vector2(0f, 0f);
             sbRt.anchoredPosition = new Vector2(0, 20);

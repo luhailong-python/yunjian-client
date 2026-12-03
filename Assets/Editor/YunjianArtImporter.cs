@@ -4,6 +4,7 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using Yunjian.Bootstrap;
 using Yunjian.Core;
@@ -88,6 +89,10 @@ namespace Yunjian.EditorTools
 
             var bootGo = new GameObject("GameBootstrap");
             bootGo.AddComponent<GameBootstrap>();
+
+            // 确保主场景完整预挂 UGUI EventSystem 与输入模块（兼容键鼠/触控/主机手柄导航）
+            var esGo = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+            esGo.GetComponent<EventSystem>().sendNavigationEvents = true;
 
             EditorSceneManager.SaveScene(scene, MainScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(MainScenePath, true) };
