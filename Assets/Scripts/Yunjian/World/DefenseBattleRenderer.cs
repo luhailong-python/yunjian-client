@@ -45,7 +45,7 @@ namespace Yunjian.World
             _boss0 = ArtCatalog.Instance.LoadWorldSprite("enemy_boss_01");
             _boss1 = ArtCatalog.Instance.LoadWorldSprite("enemy_boss_02");
 
-            var shader = Shader.Find("Sprites/Default");
+            var shader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default") ?? Shader.Find("Sprites/Default");
             if (shader != null) _beamMat = new Material(shader);
         }
 

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Yunjian.Bootstrap;
 using Yunjian.Core;
@@ -20,6 +22,7 @@ namespace Yunjian.EditorTools
     {
         private const string CatalogAssetPath = "Assets/Resources/Yunjian/art-catalog.json";
         private const string MainScenePath = "Assets/Scenes/Main.unity";
+        private const string UrpAssetPath = "Assets/Settings/YunjianURPAsset.asset";
 
         [MenuItem("云间城记/1. Apply Imported Art Settings (Sprites & 9-Slice)")]
         public static void ApplyArtImportSettings()
@@ -76,6 +79,8 @@ namespace Yunjian.EditorTools
         [MenuItem("云间城记/2. Build Main Scene & Cross-Platform Player Settings")]
         public static void BuildMainSceneAndSettings()
         {
+            EnsureUnity7UrpPipeline();
+
             Directory.CreateDirectory(Path.GetDirectoryName(MainScenePath));
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -86,6 +91,12 @@ namespace Yunjian.EditorTools
             cam.orthographicSize = 9.5f;
             cam.backgroundColor = new Color(0.79f, 0.87f, 0.85f, 1f);
             camGo.transform.position = new Vector3(0f, -10f, -10f);
+            // 若已安装 URP，为相机预挂 UniversalAdditionalCameraData 以适配 Unity 7 渲染管线
+            var urpCamDataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (urpCamDataType != null && camGo.GetComponent(urpCamDataType) == null)
+            {
+                camGo.AddComponent(urpCamDataType);
+            }
 
             var bootGo = new GameObject("GameBootstrap");
             bootGo.AddComponent<GameBootstrap>();
@@ -112,6 +123,42 @@ namespace Yunjian.EditorTools
 
             AssetDatabase.SaveAssets();
             Debug.Log($"[YunjianArtImporter] Saved {MainScenePath} and configured PC/Android/iOS/WebGL player settings.");
+        }
+
+        [MenuItem("云间城记/3. Ensure Unity 7 URP Pipeline Asset")]
+        public static void EnsureUnity7UrpPipeline()
+        {
+            var urpAssetType = Type.GetType("UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset, Unity.RenderPipelines.Universal.Runtime");
+            var rendererTypeEnum = Type.GetType("UnityEngine.Rendering.Universal.RendererType, Unity.RenderPipelines.Universal.Runtime");
+            if (urpAssetType == null || rendererTypeEnum == null)
+            {
+                Debug.LogWarning("[YunjianArtImporter] URP package not loaded; skipping RenderPipelineAsset binding.");
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(UrpAssetPath));
+            var rpAsset = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(UrpAssetPath);
+            if (rpAsset == null)
+            {
+                // 通过反射调用 URP 原生工厂方法，避免独立 Roslyn 检查强依赖 URP 程序集
+                var createRenderer = urpAssetType.GetMethod("CreateRendererAsset", BindingFlags.Static | BindingFlags.NonPublic);
+                var createPipeline = urpAssetType.GetMethod("Create", BindingFlags.Static | BindingFlags.Public);
+                object universalRendererEnum = Enum.Parse(rendererTypeEnum, "UniversalRenderer");
+                object rendererData = createRenderer != null
+                    ? createRenderer.Invoke(null, new object[] { UrpAssetPath, universalRendererEnum, true, "Renderer" })
+                    : null;
+                rpAsset = createPipeline?.Invoke(null, new object[] { rendererData }) as RenderPipelineAsset;
+                if (rpAsset == null)
+                {
+                    Debug.LogError("[YunjianArtImporter] Failed to create UniversalRenderPipelineAsset.");
+                    return;
+                }
+                AssetDatabase.CreateAsset(rpAsset, UrpAssetPath);
+            }
+
+            GraphicsSettings.defaultRenderPipeline = rpAsset;
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[YunjianArtImporter] Bound URP RenderPipelineAsset: {UrpAssetPath}");
         }
 
         /// <summary>
