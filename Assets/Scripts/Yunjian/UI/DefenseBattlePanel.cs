@@ -533,6 +533,8 @@ namespace Yunjian.UI
             if (_lobbyModal != null) _lobbyModal.SetActive(visible);
             if (visible)
             {
+                if (_cityNet != null && !string.IsNullOrWhiteSpace(_cityNet.defenseBaseUrl))
+                    _defNet.defenseBaseUrl = _cityNet.defenseBaseUrl.TrimEnd('/');
                 if (_defenseUrlInput != null) _defenseUrlInput.text = _defNet.defenseBaseUrl;
                 var syn = _cityState?.DefenseSynergy;
                 if (_lobbyStatusText != null && syn != null && syn.summaryTags != null && syn.summaryTags.Count > 0)
@@ -828,7 +830,14 @@ namespace Yunjian.UI
 
         private void SyncIdentity()
         {
-            string url = (_defenseUrlInput != null && !string.IsNullOrWhiteSpace(_defenseUrlInput.text)) ? _defenseUrlInput.text : _cityNet.defenseBaseUrl;
+            string url = _cityNet != null && !string.IsNullOrWhiteSpace(_cityNet.defenseBaseUrl) ? _cityNet.defenseBaseUrl : _defNet.defenseBaseUrl;
+            if (_defenseUrlInput != null && !string.IsNullOrWhiteSpace(_defenseUrlInput.text) &&
+                !string.Equals(_defenseUrlInput.text.Trim(), "http://127.0.0.1:18081", StringComparison.OrdinalIgnoreCase))
+            {
+                url = _defenseUrlInput.text.Trim();
+            }
+            if (_defenseUrlInput != null && !string.IsNullOrWhiteSpace(url))
+                _defenseUrlInput.text = url;
             _defNet.ConfigureIdentity(url, _cityNet.AuthToken, _cityNet.PlayerId, _cityNet.PlayerNickname, _cityNet.PlayerAvatarId);
         }
 
