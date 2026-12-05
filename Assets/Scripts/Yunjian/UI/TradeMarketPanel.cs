@@ -67,6 +67,8 @@ namespace Yunjian.UI
             prRt.sizeDelta = new Vector2(-150, 50);
             var hlg = postRow.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 10;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
@@ -84,6 +86,8 @@ namespace Yunjian.UI
             var vlg = listBox.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(12, 12, 12, 12);
             vlg.spacing = 8;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _ordersContainer = listBox.transform;

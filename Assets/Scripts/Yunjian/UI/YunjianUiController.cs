@@ -292,6 +292,8 @@ namespace Yunjian.UI
             var vlg = listBox.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(14, 14, 14, 14);
             vlg.spacing = 10;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _cityListContainer = listBox.transform;
@@ -441,6 +443,8 @@ namespace Yunjian.UI
             mdRt.sizeDelta = new Vector2(670, 90);
             var mdHlg = mpDock.GetComponent<HorizontalLayoutGroup>();
             mdHlg.spacing = 8;
+            mdHlg.childControlWidth = true;
+            mdHlg.childControlHeight = true;
             mdHlg.childForceExpandWidth = true;
             mdHlg.childForceExpandHeight = true;
 
@@ -476,6 +480,8 @@ namespace Yunjian.UI
             crRt.sizeDelta = new Vector2(0, 36);
             var cHlg = catRow.GetComponent<HorizontalLayoutGroup>();
             cHlg.spacing = 6;
+            cHlg.childControlWidth = true;
+            cHlg.childControlHeight = true;
             cHlg.childForceExpandWidth = true;
             cHlg.childForceExpandHeight = true;
 
@@ -501,6 +507,8 @@ namespace Yunjian.UI
             TaoistUiFactory.Stretch(row.GetComponent<RectTransform>(), 16, 8, -16, -46);
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 8;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
             _toolRowContainer = row.transform;
@@ -715,21 +723,36 @@ namespace Yunjian.UI
                 for (int i = _cityListContainer.childCount - 1; i >= 0; i--)
                     Destroy(_cityListContainer.GetChild(i).gameObject);
 
-                if (resp == null || !resp.ok || resp.cities == null || resp.cities.Count == 0)
+                if (resp == null || !resp.ok)
                 {
+                    string err = resp?.error ?? "无法读取城池列表，请确认服务端已启动";
+                    _loginStatusText.text = "加载城池失败：" + err;
+                    var empty = TaoistUiFactory.CreateText(_cityListContainer, "Empty", "加载在线城池失败：" + err, 20, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
+                    empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 60;
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_cityListContainer as RectTransform);
+                    return;
+                }
+
+                if (resp.cities == null || resp.cities.Count == 0)
+                {
+                    _loginStatusText.text = "登录成功，暂无在线城池；请在右侧点击「新建城池」";
                     var empty = TaoistUiFactory.CreateText(_cityListContainer, "Empty", "暂无在线城池，请在上方输入城池名称点击「新建城池」", 20, TaoistUiFactory.InkDark, TextAnchor.MiddleCenter);
                     empty.gameObject.AddComponent<LayoutElement>().preferredHeight = 60;
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_cityListContainer as RectTransform);
                     return;
                 }
 
                 foreach (var c in resp.cities)
                 {
                     string cid = c.cityId;
-                    string label = $"{c.name}（人口 {c.population} · 建筑 {c.buildingCount} · 在线 {c.onlinePlayers} 人）";
+                    string label = $"▶ 进入 · {c.name}（人口 {c.population} · 建筑 {c.buildingCount} · 在线 {c.onlinePlayers} 人）";
                     var btn = TaoistUiFactory.CreateButton(_cityListContainer, $"City_{cid}", label, "list_row_normal", 20, () => EnterOnlineCity(cid));
                     btn.GetComponentInChildren<Text>().color = TaoistUiFactory.InkDark;
-                    btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 56;
+                    btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 60;
                 }
+
+                _loginStatusText.text = $"已加载 {resp.cities.Count} 座在线城池 · 请点击右侧城池立即进入共建";
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_cityListContainer as RectTransform);
             });
         }
 

@@ -197,6 +197,8 @@ namespace Yunjian.UI
             var vlg = listBox.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(10, 10, 10, 10);
             vlg.spacing = 8;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _roomListRoot = listBox.transform;
@@ -257,6 +259,8 @@ namespace Yunjian.UI
             var vlg = rosterBox.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(14, 14, 12, 12);
             vlg.spacing = 6;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _teamRosterRoot = rosterBox.transform;
@@ -324,6 +328,8 @@ namespace Yunjian.UI
             TaoistUiFactory.Stretch(_defenderBarRoot.GetComponent<RectTransform>(), 18, 10, -18, -42);
             var dHlg = _defenderBarRoot.GetComponent<HorizontalLayoutGroup>();
             dHlg.spacing = 10;
+            dHlg.childControlWidth = true;
+            dHlg.childControlHeight = true;
             dHlg.childForceExpandWidth = true;
             dHlg.childForceExpandHeight = true;
 
@@ -341,6 +347,8 @@ namespace Yunjian.UI
             TaoistUiFactory.Stretch(_attackerBarRoot.GetComponent<RectTransform>(), 18, 10, -18, -42);
             var aHlg = _attackerBarRoot.GetComponent<HorizontalLayoutGroup>();
             aHlg.spacing = 14;
+            aHlg.childControlWidth = true;
+            aHlg.childControlHeight = true;
             aHlg.childForceExpandWidth = true;
             aHlg.childForceExpandHeight = true;
 
@@ -462,6 +470,8 @@ namespace Yunjian.UI
             TaoistUiFactory.Stretch(row.GetComponent<RectTransform>(), 68, 114, -68, -104);
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 24;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
             _blessingOptionsRoot = row.transform;

@@ -6,6 +6,7 @@ using UnityEngine;
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System.Runtime.InteropServices;
 #else
+using System.IO;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -163,29 +164,31 @@ namespace Yunjian.Network
         private async Task ReceiveLoop(ClientWebSocket ws, CancellationToken token)
         {
             var buffer = new byte[16 * 1024];
-            var sb = new StringBuilder();
-            while (ws.State == WebSocketState.Open && !token.IsCancellationRequested)
+            using (var ms = new MemoryStream(32 * 1024))
             {
-                sb.Length = 0;
-                WebSocketReceiveResult result;
-                do
+                while (ws.State == WebSocketState.Open && !token.IsCancellationRequested)
                 {
-                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
-                    if (result.MessageType == WebSocketMessageType.Close)
+                    ms.SetLength(0);
+                    WebSocketReceiveResult result;
+                    do
                     {
-                        await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
-                        return;
-                    }
-                    if (result.MessageType == WebSocketMessageType.Text && result.Count > 0)
-                    {
-                        sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-                    }
-                } while (!result.EndOfMessage);
+                        result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                        {
+                            await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None);
+                            return;
+                        }
+                        if (result.MessageType == WebSocketMessageType.Text && result.Count > 0)
+                        {
+                            ms.Write(buffer, 0, result.Count);
+                        }
+                    } while (!result.EndOfMessage);
 
-                if (sb.Length > 0)
-                {
-                    string message = sb.ToString();
-                    _mainThreadQueue.Enqueue(() => OnMessage?.Invoke(message));
+                    if (ms.Length > 0)
+                    {
+                        string message = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                        _mainThreadQueue.Enqueue(() => OnMessage?.Invoke(message));
+                    }
                 }
             }
         }

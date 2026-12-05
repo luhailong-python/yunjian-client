@@ -69,6 +69,8 @@ namespace Yunjian.UI
             rRt.sizeDelta = new Vector2(-30, 34);
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 4;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 

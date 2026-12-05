@@ -169,6 +169,8 @@ namespace Yunjian.UI
             var vlg = listBox.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(10, 10, 10, 10);
             vlg.spacing = 8;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _memberListRoot = listBox.transform;

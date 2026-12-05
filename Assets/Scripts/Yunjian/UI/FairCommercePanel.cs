@@ -89,6 +89,8 @@ namespace Yunjian.UI
             trRt.sizeDelta = new Vector2(-150, 44);
             var hlg = tabRow.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 12;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
@@ -108,6 +110,8 @@ namespace Yunjian.UI
             var vlg = box.gameObject.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(14, 14, 12, 12);
             vlg.spacing = 8;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _contentRoot = box.transform;
@@ -214,6 +218,8 @@ namespace Yunjian.UI
             topRow.AddComponent<LayoutElement>().preferredHeight = 44;
             var hlg = topRow.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 10;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
@@ -274,6 +280,8 @@ namespace Yunjian.UI
             banner.AddComponent<LayoutElement>().preferredHeight = 44;
             var hlg = banner.GetComponent<HorizontalLayoutGroup>();
             hlg.spacing = 12;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 

@@ -154,6 +154,8 @@ namespace Yunjian.UI
             rlRt.offsetMax = new Vector2(-22, -460);
             var vlg = rankList.GetComponent<VerticalLayoutGroup>();
             vlg.spacing = 6;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             _rankContainer = rankList.transform;

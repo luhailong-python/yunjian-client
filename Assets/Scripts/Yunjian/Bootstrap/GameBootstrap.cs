@@ -49,6 +49,8 @@ namespace Yunjian.Bootstrap
                 camGo.tag = "MainCamera";
                 cam = camGo.GetComponent<Camera>();
             }
+            if (cam.GetComponent<AudioListener>() == null)
+                cam.gameObject.AddComponent<AudioListener>();
             _cameraCtrl = cam.GetComponent<IsometricCameraController>() ?? cam.gameObject.AddComponent<IsometricCameraController>();
 
             var netGo = new GameObject("YunjianNetClient");
